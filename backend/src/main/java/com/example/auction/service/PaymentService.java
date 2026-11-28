@@ -30,6 +30,8 @@ public class PaymentService {
     private final ApplicationEventPublisher publisher;
     private final ObjectMapper om;
     private final AuctionService auctionService;
+    private final NotificationService notifications;
+    private final ActivityService activity;
     private final long idemTtlSeconds;
     private final long feeBps;
 
@@ -38,6 +40,8 @@ public class PaymentService {
                           ApplicationEventPublisher publisher,
                           ObjectMapper om,
                           AuctionService auctionService,
+                          NotificationService notifications,
+                          ActivityService activity,
                           @Value("${auction.idempotency-ttl-seconds:86400}") long idemTtlSeconds,
                           @Value("${auction.platform-fee-bps:500}") long feeBps) {
         this.redis = redis;
@@ -45,6 +49,8 @@ public class PaymentService {
         this.publisher = publisher;
         this.om = om;
         this.auctionService = auctionService;
+        this.notifications = notifications;
+        this.activity = activity;
         this.idemTtlSeconds = idemTtlSeconds;
         this.feeBps = feeBps;
     }
@@ -66,7 +72,9 @@ public class PaymentService {
                         "auction:idem:" + idempotencyKey,
                         AuctionService.paymentKey(auctionId),
                         UserRepository.walletKey(auth.id()),
-                        UserRepository.walletKey(auction.getSellerId())),
+                        UserRepository.walletKey(auction.getSellerId()),
+                        WalletService.txKey(auth.id()),
+                        WalletService.txKey(auction.getSellerId())),
                 receiptId,
                 auth.id(),
                 String.valueOf(Instant.now().toEpochMilli()),
@@ -100,6 +108,13 @@ public class PaymentService {
                     .toString();
             publisher.publishEvent(new OutboundEvent(
                     "/topic/auction/" + auctionId + "/events", event));
+
+            Auction auction = auctionService.get(auctionId);
+            notifications.record(auction.getSellerId(), "sold",
+                    "\"" + auction.getTitle() + "\" sold for " + (receipt.amountCents() / 100.0) + " (payout after fee applied)",
+                    auctionId);
+            activity.record("payment", "Payment of " + (receipt.amountCents() / 100.0)
+                    + " for \"" + auction.getTitle() + "\"", auctionId);
         } catch (Exception ignored) {
             // receipt is durable; broadcast failure must not fail the request
         }

@@ -14,6 +14,8 @@ public record CreateAuctionRequest(
         @Positive long minIncrementCents,
         @Min(1) @Max(10080) int durationMinutes,
         String imageEmoji,
-        @Size(max = 500) String imageUrl
+        @Size(max = 500) String imageUrl,
+        Long buyNowPriceCents,
+        Integer startsInMinutes
 ) {
 }

@@ -35,9 +35,17 @@ public class BidController {
                              @Valid @RequestBody PlaceBidRequest body,
                              @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         var auth = Auth.require(request);
-        BidResult result = bidService.placeBid(id, body.amountCents(), auth, idempotencyKey);
+        long maxAmount = body.maxAmountCents() == null ? 0 : body.maxAmountCents();
+        BidResult result = maxAmount > 0
+                ? bidService.placeBid(id, body.amountCents(), maxAmount, auth, idempotencyKey)
+                : bidService.placeBid(id, body.amountCents(), auth, idempotencyKey);
         Auction auction = auctionService.get(id);
         return new BidResponse(result, auction, Instant.now().toEpochMilli());
+    }
+
+    @PostMapping("/{bidId}/retract")
+    public void retract(HttpServletRequest request, @PathVariable String id, @PathVariable String bidId) {
+        bidService.retract(Auth.require(request), id, bidId);
     }
 
     public record BidResponse(BidResult result, Auction auction, long serverNow) {}

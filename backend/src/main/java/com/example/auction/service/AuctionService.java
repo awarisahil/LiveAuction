@@ -7,6 +7,7 @@ import com.example.auction.exception.AuctionExceptions;
 import com.example.auction.model.Auction;
 import com.example.auction.model.Bid;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -21,14 +22,17 @@ import java.util.UUID;
 import java.util.Locale;
 
 /**
- * Auction catalog. Catalog JSON lives in a string key; hot bidding fields are
- * mirrored in a hash that Lua scripts mutate atomically; reads merge the two.
+ * Auction catalog and lifecycle: creation (with optional Buy It Now and
+ * scheduled start), Buy It Now purchases, deadline extension, relisting, and
+ * moderation transitions. Hot bidding fields live in a hash that Lua scripts
+ * mutate atomically; reads merge hash state over the catalog JSON.
  */
 @Service
 public class AuctionService {
 
     public static final String ACTIVE_INDEX = "auction:index:active";
     public static final String ENDED_INDEX = "auction:index:ended";
+    public static final String SCHEDULED_INDEX = "auction:index:scheduled";
     public static final Set<String> CATEGORIES = Set.of(
             "ELECTRONICS", "FASHION", "COLLECTIBLES", "HOME", "ART", "SPORTS", "VEHICLES", "OTHER");
 
@@ -36,15 +40,30 @@ public class AuctionService {
     private final ObjectMapper om;
     private final ApplicationEventPublisher publisher;
     private final DefaultRedisScript<List<Object>> setStatusScript;
+    private final DefaultRedisScript<List<Object>> buyNowScript;
+    private final NotificationService notifications;
+    private final ActivityService activity;
+    private final long idemTtlSeconds;
+    private final int recentBidsLimit;
 
     public AuctionService(StringRedisTemplate redis,
                           ObjectMapper om,
                           ApplicationEventPublisher publisher,
-                          DefaultRedisScript<List<Object>> setStatusScript) {
+                          DefaultRedisScript<List<Object>> setStatusScript,
+                          DefaultRedisScript<List<Object>> buyNowScript,
+                          NotificationService notifications,
+                          ActivityService activity,
+                          @Value("${auction.idempotency-ttl-seconds:86400}") long idemTtlSeconds,
+                          @Value("${auction.recent-bids-limit:50}") int recentBidsLimit) {
         this.redis = redis;
         this.om = om;
         this.publisher = publisher;
         this.setStatusScript = setStatusScript;
+        this.buyNowScript = buyNowScript;
+        this.notifications = notifications;
+        this.activity = activity;
+        this.idemTtlSeconds = idemTtlSeconds;
+        this.recentBidsLimit = recentBidsLimit;
     }
 
     public static String key(String id) { return "auction:" + id; }
@@ -67,7 +86,19 @@ public class AuctionService {
     }
 
     public List<Auction> listActive(String query, String category) {
-        Set<String> ids = redis.opsForSet().members(ACTIVE_INDEX);
+        return listIndex(ACTIVE_INDEX, query, category);
+    }
+
+    public List<Auction> listScheduled() {
+        return listIndex(SCHEDULED_INDEX, null, null);
+    }
+
+    public List<Auction> listEnded() {
+        return listIndex(ENDED_INDEX, null, null);
+    }
+
+    private List<Auction> listIndex(String index, String query, String category) {
+        Set<String> ids = redis.opsForSet().members(index);
         List<Auction> auctions = new ArrayList<>();
         if (ids == null) return auctions;
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
@@ -91,19 +122,26 @@ public class AuctionService {
         return auctions;
     }
 
-    public List<Auction> listEnded() {
-        Set<String> ids = redis.opsForSet().members(ENDED_INDEX);
-        List<Auction> auctions = new ArrayList<>();
-        if (ids == null) return auctions;
-        for (String id : ids) {
-            try {
-                auctions.add(get(id));
-            } catch (AuctionExceptions.AuctionNotFoundException ignored) {
-                // skip
+    /** Sort/filter helper for the catalog UI. */
+    public List<Auction> listActive(String query, String category, String sort, Long minCents, Long maxCents) {
+        List<Auction> auctions = listActive(query, category);
+        if (minCents != null) {
+            auctions = auctions.stream().filter(a -> a.getCurrentBidCents() >= minCents).toList();
+        }
+        if (maxCents != null) {
+            auctions = auctions.stream().filter(a -> a.getCurrentBidCents() <= maxCents).toList();
+        }
+        List<Auction> sorted = new ArrayList<>(auctions);
+        if (sort != null) {
+            switch (sort) {
+                case "newest" -> sorted.sort((a, b) -> Long.compare(b.getStartsAt(), a.getStartsAt()));
+                case "priceAsc" -> sorted.sort((a, b) -> Long.compare(a.getCurrentBidCents(), b.getCurrentBidCents()));
+                case "priceDesc" -> sorted.sort((a, b) -> Long.compare(b.getCurrentBidCents(), a.getCurrentBidCents()));
+                case "bids" -> sorted.sort((a, b) -> Long.compare(b.getBidCount(), a.getBidCount()));
+                default -> sorted.sort((a, b) -> Long.compare(a.getEndsAt(), b.getEndsAt()));
             }
         }
-        auctions.sort((a, b) -> Long.compare(b.getEndsAt(), a.getEndsAt()));
-        return auctions;
+        return sorted;
     }
 
     public Auction create(AuthUser seller, CreateAuctionRequest request) {
@@ -112,7 +150,14 @@ public class AuctionService {
             throw new AuctionExceptions.ValidationException(
                     "Unknown category; use one of " + String.join(", ", CATEGORIES));
         }
+        long bin = request.buyNowPriceCents() == null ? 0 : request.buyNowPriceCents();
+        if (bin > 0 && bin <= request.startPriceCents()) {
+            throw new AuctionExceptions.ValidationException("Buy It Now must be above the starting price");
+        }
         long now = Instant.now().toEpochMilli();
+        long startsAt = request.startsInMinutes() != null && request.startsInMinutes() > 0
+                ? now + request.startsInMinutes() * 60_000L
+                : now;
 
         Auction auction = new Auction();
         auction.setId(UUID.randomUUID().toString().substring(0, 8));
@@ -127,10 +172,12 @@ public class AuctionService {
         auction.setStartPriceCents(request.startPriceCents());
         auction.setMinIncrementCents(request.minIncrementCents());
         auction.setCurrentBidCents(request.startPriceCents());
-        auction.setStatus("ACTIVE");
-        auction.setStartsAt(now);
-        auction.setEndsAt(now + request.durationMinutes() * 60_000L);
+        auction.setBuyNowPriceCents(bin);
+        auction.setStatus(startsAt > now ? "SCHEDULED" : "ACTIVE");
+        auction.setStartsAt(startsAt);
+        auction.setEndsAt(startsAt + request.durationMinutes() * 60_000L);
         persistNew(auction);
+        activity.record("listing", seller.name() + " listed \"" + auction.getTitle() + "\"", auction.getId());
         return auction;
     }
 
@@ -144,13 +191,96 @@ public class AuctionService {
                     "bidCount", "0",
                     "endsAt", String.valueOf(auction.getEndsAt()),
                     "sellerId", auction.getSellerId()));
-            redis.opsForSet().add(ACTIVE_INDEX, auction.getId());
+            if (auction.getBuyNowPriceCents() > 0) {
+                redis.opsForHash().put(stateKey(auction.getId()), "buyNowPriceCents",
+                        String.valueOf(auction.getBuyNowPriceCents()));
+            }
+            if ("SCHEDULED".equals(auction.getStatus())) {
+                redis.opsForSet().add(SCHEDULED_INDEX, auction.getId());
+            } else {
+                redis.opsForSet().add(ACTIVE_INDEX, auction.getId());
+            }
         } catch (Exception e) {
             throw new IllegalStateException("Failed to persist auction " + auction.getId(), e);
         }
     }
 
-    /** Admin may cancel anytime; the seller only while there are no bids. Refund-free because payment happens at settlement. */
+    /** Buy It Now: atomic purchase at the server-stored BIN price; ends the auction immediately. */
+    public Auction buyNow(String id, AuthUser buyer, String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new AuctionExceptions.IdempotencyKeyRequiredException();
+        }
+        Auction auction = get(id);
+        if (buyer.id().equals(auction.getSellerId())) {
+            throw new AuctionExceptions.ForbiddenException("You cannot buy your own listing");
+        }
+        String bidId = UUID.randomUUID().toString();
+        List<Object> result = redis.execute(buyNowScript,
+                List.of(stateKey(id), "auction:idem:" + idempotencyKey, bidsKey(id)),
+                buyer.id(), buyer.name(), bidId,
+                String.valueOf(Instant.now().toEpochMilli()),
+                String.valueOf(idemTtlSeconds), String.valueOf(recentBidsLimit));
+        long code = ((Number) result.get(0)).longValue();
+        if (code == 0) {
+            return get(id); // idempotent replay
+        }
+        if (code == -4) {
+            throw new AuctionExceptions.ConflictException("This auction has no Buy It Now price");
+        }
+        if (code != 1) {
+            throw new AuctionExceptions.AuctionNotActiveException(String.valueOf(result.get(1)));
+        }
+
+        redis.opsForSet().remove(ACTIVE_INDEX, id);
+        redis.opsForSet().remove(SCHEDULED_INDEX, id);
+        redis.opsForSet().add(ENDED_INDEX, id);
+        Auction ended = get(id);
+        publishEvent(id, "AUCTION_ENDED", ended);
+        notifications.record(auction.getSellerId(), "sold",
+                "\"" + auction.getTitle() + "\" was purchased with Buy It Now", id);
+        activity.record("buy_now", buyer.name() + " bought \"" + auction.getTitle() + "\" via Buy It Now", id);
+        return ended;
+    }
+
+    /** Extend the deadline (seller or admin): extends from the current end time. */
+    public Auction extend(String id, AuthUser caller, int minutes) {
+        if (minutes < 1 || minutes > 10080) {
+            throw new AuctionExceptions.ValidationException("Extension must be 1-10080 minutes");
+        }
+        Auction auction = get(id);
+        boolean allowed = caller.isAdmin() || caller.id().equals(auction.getSellerId());
+        if (!allowed) {
+            throw new AuctionExceptions.ForbiddenException("Only the seller or an admin can extend");
+        }
+        if (!"ACTIVE".equals(auction.getStatus())) {
+            throw new AuctionExceptions.AuctionNotActiveException(auction.getStatus());
+        }
+        long now = Instant.now().toEpochMilli();
+        long newEndsAt = Math.max(auction.getEndsAt(), now) + minutes * 60_000L;
+        redis.opsForHash().put(stateKey(id), "endsAt", String.valueOf(newEndsAt));
+        Auction extended = get(id);
+        publishEvent(id, "AUCTION_EXTENDED", extended);
+        activity.record("extend", "Deadline of \"" + auction.getTitle() + "\" extended by " + minutes + "m", id);
+        return extended;
+    }
+
+    /** Relist an ended unsold auction as a fresh listing. */
+    public Auction relist(String id, AuthUser seller, int durationMinutes) {
+        Auction original = get(id);
+        if (!seller.id().equals(original.getSellerId()) && !seller.isAdmin()) {
+            throw new AuctionExceptions.ForbiddenException("Only the seller can relist");
+        }
+        if (!"ENDED".equals(original.getStatus()) || original.getLeader() != null) {
+            throw new AuctionExceptions.ConflictException("Only ended auctions with no winner can be relisted");
+        }
+        CreateAuctionRequest request = new CreateAuctionRequest(
+                original.getTitle(), original.getDescription(), original.getCategory(),
+                original.getStartPriceCents(), original.getMinIncrementCents(),
+                durationMinutes, original.getImageEmoji(), original.getImageUrl(),
+                original.getBuyNowPriceCents(), null);
+        return create(seller, request);
+    }
+
     public Auction cancel(String id, AuthUser caller) {
         Auction auction = get(id);
         boolean admin = caller.isAdmin();
@@ -161,26 +291,20 @@ public class AuctionService {
         if (!admin && auction.getBidCount() > 0) {
             throw new AuctionExceptions.ConflictException("Auctions with bids can only be cancelled by an admin");
         }
+        String expected = "SCHEDULED".equals(auction.getStatus()) ? "SCHEDULED" : "ACTIVE";
         List<Object> result = redis.execute(setStatusScript,
-                List.of(stateKey(id)), "ACTIVE", "CANCELLED");
+                List.of(stateKey(id)), expected, "CANCELLED");
         long code = ((Number) result.get(0)).longValue();
         if (code != 1) {
             throw new AuctionExceptions.AuctionNotActiveException(String.valueOf(result.get(1)));
         }
         redis.opsForSet().remove(ACTIVE_INDEX, id);
+        redis.opsForSet().remove(SCHEDULED_INDEX, id);
         redis.opsForSet().add(ENDED_INDEX, id);
 
         Auction cancelled = get(id);
-        try {
-            String event = om.createObjectNode()
-                    .put("type", "AUCTION_CANCELLED")
-                    .set("auction", om.valueToTree(cancelled))
-                    .toString();
-            publisher.publishEvent(new OutboundEvent(
-                    "/topic/auction/" + id + "/events", event));
-        } catch (Exception ignored) {
-            // state is durable; broadcast failure must not fail the request
-        }
+        publishEvent(id, "AUCTION_CANCELLED", cancelled);
+        activity.record("cancel", "\"" + auction.getTitle() + "\" was cancelled", id);
         return cancelled;
     }
 
@@ -208,7 +332,32 @@ public class AuctionService {
 
     public long countListingsBy(String userId) {
         long n = listActive(null, null).stream().filter(a -> userId.equals(a.getSellerId())).count();
-        return n + listEnded().stream().filter(a -> userId.equals(a.getSellerId())).count();
+        return n + listEnded().stream().filter(a -> userId.equals(a.getSellerId())).count()
+                + listScheduled().stream().filter(a -> userId.equals(a.getSellerId())).count();
+    }
+
+    public Set<String> watchers(String auctionId) {
+        // scan is over a bounded user population in this deployment
+        Set<String> watchers = new java.util.HashSet<>();
+        for (String userId : redis.opsForSet().members(com.example.auction.repo.UserRepository.INDEX)) {
+            if (Boolean.TRUE.equals(redis.opsForSet().isMember("user:" + userId + ":watch", auctionId))) {
+                watchers.add(userId);
+            }
+        }
+        return watchers;
+    }
+
+    private void publishEvent(String auctionId, String type, Object payload) {
+        try {
+            String event = om.createObjectNode()
+                    .put("type", type)
+                    .set("auction", om.valueToTree(payload))
+                    .toString();
+            publisher.publishEvent(new OutboundEvent(
+                    "/topic/auction/" + auctionId + "/events", event));
+        } catch (Exception ignored) {
+            // broadcast is best-effort
+        }
     }
 
     private void mergeState(Auction auction, Map<Object, Object> state) {

@@ -20,11 +20,10 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Bid write path. Placement runs as a single Lua script in Redis so the
- * read-check-write cycle (status/deadline check, minimum-increment check,
- * state update, anti-snipe extension, history append, idempotency record) is
- * atomic under concurrent load. Trust checks (banned account, own listing)
- * run against fresh user state just before the script.
+ * Bid write path. Placement runs as a single Lua script in Redis (status and
+ * deadline checks, minimum increment, state update, anti-snipe, history,
+ * proxy-war resolution, idempotency record). Trust checks (banned account,
+ * own listing) run against fresh user state just before the script.
  */
 @Service
 public class BidService {
@@ -35,6 +34,8 @@ public class BidService {
     private final ObjectMapper om;
     private final AuctionService auctionService;
     private final UserRepository users;
+    private final NotificationService notifications;
+    private final ActivityService activity;
     private final long idemTtlSeconds;
     private final int recentBidsLimit;
     private final long antiSnipeMs;
@@ -45,6 +46,8 @@ public class BidService {
                       ObjectMapper om,
                       AuctionService auctionService,
                       UserRepository users,
+                      NotificationService notifications,
+                      ActivityService activity,
                       @Value("${auction.idempotency-ttl-seconds:86400}") long idemTtlSeconds,
                       @Value("${auction.recent-bids-limit:50}") int recentBidsLimit,
                       @Value("${auction.anti-snipe-ms:30000}") long antiSnipeMs) {
@@ -54,12 +57,19 @@ public class BidService {
         this.om = om;
         this.auctionService = auctionService;
         this.users = users;
+        this.notifications = notifications;
+        this.activity = activity;
         this.idemTtlSeconds = idemTtlSeconds;
         this.recentBidsLimit = recentBidsLimit;
         this.antiSnipeMs = antiSnipeMs;
     }
 
     public BidResult placeBid(String auctionId, long amountCents, AuthUser auth, String idempotencyKey) {
+        return placeBid(auctionId, amountCents, 0L, auth, idempotencyKey);
+    }
+
+    public BidResult placeBid(String auctionId, long amountCents, long maxAmountCents,
+                              AuthUser auth, String idempotencyKey) {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new AuctionExceptions.IdempotencyKeyRequiredException();
         }
@@ -72,6 +82,9 @@ public class BidService {
         if (auth.id().equals(auction.getSellerId())) {
             throw new AuctionExceptions.ForbiddenException("You cannot bid on your own listing");
         }
+        if (maxAmountCents > 0 && maxAmountCents < amountCents) {
+            throw new AuctionExceptions.ValidationException("Max bid cannot be below your bid amount");
+        }
 
         String bidId = UUID.randomUUID().toString();
         long now = Instant.now().toEpochMilli();
@@ -81,7 +94,8 @@ public class BidService {
                 List.of(
                         AuctionService.stateKey(auctionId),
                         "auction:idem:" + idempotencyKey,
-                        AuctionService.bidsKey(auctionId)),
+                        AuctionService.bidsKey(auctionId),
+                        "auction:" + auctionId + ":proxy"),
                 bidId,
                 user.getId(),
                 user.getName(),
@@ -89,13 +103,16 @@ public class BidService {
                 String.valueOf(now),
                 String.valueOf(idemTtlSeconds),
                 String.valueOf(recentBidsLimit),
-                String.valueOf(antiSnipeMs));
+                String.valueOf(antiSnipeMs),
+                String.valueOf(maxAmountCents));
 
         long code = ((Number) result.get(0)).longValue();
         String payload = String.valueOf(result.get(1));
+        String prevLeader = result.size() > 2 ? String.valueOf(result.get(2)) : "";
 
         return switch ((int) code) {
-            case 1 -> accepted(auctionId, new Bid(bidId, auctionId, user.getId(), user.getName(), amountCents, now));
+            case 1 -> accepted(auctionId, new Bid(bidId, auctionId, user.getId(), user.getName(), amountCents, now),
+                    prevLeader);
             case 0 -> BidResult.replayed(payload);
             case -1 -> throw new AuctionExceptions.BidTooLowException(Long.parseLong(payload));
             case -2 -> throw new AuctionExceptions.AuctionNotActiveException(payload);
@@ -103,7 +120,37 @@ public class BidService {
         };
     }
 
-    private BidResult accepted(String auctionId, Bid bid) {
+    /** Retract one of your own bids (only while not leading and >60s remain). */
+    public void retract(AuthUser auth, String auctionId, String bidId) {
+        Auction auction = auctionService.get(auctionId);
+        if (auth.id().equals(auction.getLeader())) {
+            throw new AuctionExceptions.ConflictException("The leading bid cannot be retracted");
+        }
+        long remaining = auction.getEndsAt() - Instant.now().toEpochMilli();
+        if (remaining < 60_000) {
+            throw new AuctionExceptions.ConflictException("Bids can no longer be retracted in the final minute");
+        }
+        List<String> raw = redis.opsForList().range(AuctionService.bidsKey(auctionId), 0, recentBidsLimit - 1);
+        if (raw == null) {
+            throw new AuctionExceptions.ValidationException("Bid not found");
+        }
+        for (String json : raw) {
+            try {
+                Bid bid = om.readValue(json, Bid.class);
+                if (bid.id().equals(bidId) && auth.id().equals(bid.bidderId())) {
+                    redis.opsForList().remove(AuctionService.bidsKey(auctionId), 1, json);
+                    redis.opsForHash().increment(AuctionService.stateKey(auctionId), "bidCount", -1);
+                    activity.record("bid_retracted", auth.name() + " retracted a bid on \"" + auction.getTitle() + "\"", auctionId);
+                    return;
+                }
+            } catch (Exception ignored) {
+                // keep scanning
+            }
+        }
+        throw new AuctionExceptions.ValidationException("Bid not found");
+    }
+
+    private BidResult accepted(String auctionId, Bid bid, String prevLeaderId) {
         try {
             redis.opsForList().leftPush(UserRepository.bidsKey(bid.bidderId()),
                     om.writeValueAsString(bid));
@@ -119,6 +166,12 @@ public class BidService {
                     .toString();
             publisher.publishEvent(new OutboundEvent(
                     "/topic/auction/" + auctionId + "/events", event));
+
+            if (!prevLeaderId.isBlank() && !prevLeaderId.equals(bid.bidderId())) {
+                notifications.record(prevLeaderId, "outbid",
+                        "You were outbid on \"" + updated.getTitle() + "\"", auctionId);
+            }
+            activity.record("bid", bid.bidder() + " bid on \"" + updated.getTitle() + "\"", auctionId);
         } catch (Exception e) {
             // Bid is durably recorded; a failed broadcast must not fail the request.
         }

@@ -42,12 +42,13 @@ public class SeedData {
             if (!Boolean.TRUE.equals(redis.hasKey(AuctionService.ACTIVE_INDEX)) && sellerId != null) {
                 long now = Instant.now().toEpochMilli();
                 List<Auction> catalog = List.of(
-                        auction(sellerId, "Sam Seller", "Vintage Film Camera", "Fully mechanical 35mm rangefinder, serviced and film-tested.", "\uD83D\uDCF7", "COLLECTIBLES", 5000, 500, now + 2 * 60_000),
-                        auction(sellerId, "Sam Seller", "Next-Gen Graphics Card", "Flagship GPU, still sealed in the original box.", "\uD83C\uDFAE", "ELECTRONICS", 25000, 1000, now + 4 * 60_000),
-                        auction(sellerId, "Sam Seller", "Signed Championship Jersey", "Match-worn jersey signed by the entire squad.", "\uD83C\uDFC9", "SPORTS", 10000, 750, now + 7 * 60_000),
-                        auction(sellerId, "Sam Seller", "Handmade Ceramic Vase", "Wheel-thrown stoneware with a celadon glaze. One of a kind.", "\uD83C\uDF3F", "HOME", 8000, 400, now + 12 * 60_000),
-                        auction(sellerId, "Sam Seller", "Original Sci-Fi Poster 1979", "Linen-backed one-sheet, archival quality.", "\uD83C\uDFAC", "ART", 15000, 1000, now + 20 * 60_000),
-                        auction(sellerId, "Sam Seller", "Restored Road Bicycle", "Rebuilt drivetrain, new brake cables, rides like new.", "\uD83D\uDEB4", "VEHICLES", 30000, 1500, now + 30 * 60_000));
+                        auction(sellerId, "Sam Seller", "Vintage Film Camera", "Fully mechanical 35mm rangefinder, serviced and film-tested.", "\uD83D\uDCF7", "COLLECTIBLES", 5000, 500, 0, now, now + 2 * 60_000),
+                        auction(sellerId, "Sam Seller", "Next-Gen Graphics Card", "Flagship GPU, still sealed in the original box.", "\uD83C\uDFAE", "ELECTRONICS", 25000, 1000, 45000, now, now + 4 * 60_000),
+                        auction(sellerId, "Sam Seller", "Signed Championship Jersey", "Match-worn jersey signed by the entire squad.", "\uD83C\uDFC9", "SPORTS", 10000, 750, 0, now, now + 7 * 60_000),
+                        auction(sellerId, "Sam Seller", "Handmade Ceramic Vase", "Wheel-thrown stoneware with a celadon glaze. One of a kind.", "\uD83C\uDF3F", "HOME", 8000, 400, 0, now, now + 12 * 60_000),
+                        auction(sellerId, "Sam Seller", "Original Sci-Fi Poster 1979", "Linen-backed one-sheet, archival quality.", "\uD83C\uDFAC", "ART", 15000, 1000, 0, now, now + 20 * 60_000),
+                        auction(sellerId, "Sam Seller", "Restored Road Bicycle", "Rebuilt drivetrain, new brake cables, rides like new.", "\uD83D\uDEB4", "VEHICLES", 30000, 1500, 0, now, now + 30 * 60_000),
+                        auction(sellerId, "Sam Seller", "Collector's Turntable", "Belt-drive deck with a new cartridge. Warm analog sound.", "\uD83C\uDFB5", "ELECTRONICS", 12000, 750, 0, now + 2 * 60_000, now + 2 * 60_000 + 25 * 60_000));
 
                 for (Auction a : catalog) {
                     auctionService.persistNew(a);
@@ -87,7 +88,8 @@ public class SeedData {
 
     private static Auction auction(String sellerId, String sellerName, String title, String description,
                                    String emoji, String category, long startPriceCents,
-                                   long minIncrementCents, long endsAt) {
+                                   long minIncrementCents, long buyNowPriceCents,
+                                   long startsAt, long endsAt) {
         Auction a = new Auction();
         a.setId(java.util.UUID.randomUUID().toString().substring(0, 8));
         a.setTitle(title);
@@ -99,7 +101,9 @@ public class SeedData {
         a.setStartPriceCents(startPriceCents);
         a.setMinIncrementCents(minIncrementCents);
         a.setCurrentBidCents(startPriceCents);
-        a.setStatus("ACTIVE");
+        a.setBuyNowPriceCents(buyNowPriceCents);
+        a.setStatus(startsAt > Instant.now().toEpochMilli() ? "SCHEDULED" : "ACTIVE");
+        a.setStartsAt(startsAt);
         a.setEndsAt(endsAt);
         return a;
     }

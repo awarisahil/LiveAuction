@@ -18,13 +18,16 @@ public class UserService {
 
     private final UserRepository users;
     private final StringRedisTemplate redis;
+    private final WalletService wallet;
     private final long maxWalletCents;
 
     public UserService(UserRepository users,
                        StringRedisTemplate redis,
+                       WalletService wallet,
                        @Value("${auction.max-wallet-cents:100000000}") long maxWalletCents) {
         this.users = users;
         this.redis = redis;
+        this.wallet = wallet;
         this.maxWalletCents = maxWalletCents;
     }
 
@@ -50,7 +53,7 @@ public class UserService {
         return UserView.of(user);
     }
 
-    /** Simulated card processor: instantly credits the wallet. */
+    /** Simulated card processor: instantly credits the wallet and records a ledger entry. */
     public UserView deposit(AuthUser auth, long amountCents) {
         requireUser(auth.id());
         if (amountCents < 100) {
@@ -62,6 +65,7 @@ public class UserService {
             redis.opsForHash().increment(UserRepository.walletKey(auth.id()), "balanceCents", -amountCents);
             throw new AuctionExceptions.ValidationException("Wallet balance cap reached");
         }
+        wallet.recordTx(auth.id(), "deposit", amountCents, newBalance);
         return profile(auth);
     }
 

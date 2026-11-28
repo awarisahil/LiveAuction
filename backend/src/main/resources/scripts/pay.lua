@@ -9,6 +9,8 @@
 -- KEYS[3] = auction:{id}:payment    (receipt, set once)
 -- KEYS[4] = wallet:{payerId}        (hash: balanceCents)
 -- KEYS[5] = wallet:{sellerId}       (hash: balanceCents)
+-- KEYS[6] = wallet:{payerId}:tx     (list: ledger entries)
+-- KEYS[7] = wallet:{sellerId}:tx    (list: ledger entries)
 --
 -- ARGV[1] = receiptId
 -- ARGV[2] = payer user id
@@ -68,6 +70,14 @@ local receipt = cjson.encode({
     paidAt = tonumber(ARGV[3])
 })
 redis.call('SET', KEYS[3], receipt)
+
+local payerAfter = payerBalance - amount
+local sellerAfter = sellerBalance + sellerProceeds
+redis.call('LPUSH', KEYS[6], cjson.encode({type = 'payment', amount = -amount, balance = payerAfter, at = tonumber(ARGV[3])}))
+redis.call('LTRIM', KEYS[6], 0, 99)
+redis.call('LPUSH', KEYS[7], cjson.encode({type = 'sale', amount = sellerProceeds, balance = sellerAfter, at = tonumber(ARGV[3])}))
+redis.call('LTRIM', KEYS[7], 0, 99)
+
 redis.call('SET', KEYS[2], ARGV[1], 'EX', tonumber(ARGV[4]))
 
 return {1, ARGV[1]}

@@ -47,6 +47,22 @@ public class RedisConfig {
     }
 
     @Bean
+    public DefaultRedisScript<List<Object>> buyNowScript() {
+        DefaultRedisScript<List<Object>> script = new DefaultRedisScript<>();
+        script.setLocation(new ClassPathResource("scripts/buy_now.lua"));
+        script.setResultType((Class<List<Object>>) (Class<?>) List.class);
+        return script;
+    }
+
+    @Bean
+    public DefaultRedisScript<List<Object>> refundScript() {
+        DefaultRedisScript<List<Object>> script = new DefaultRedisScript<>();
+        script.setLocation(new ClassPathResource("scripts/refund.lua"));
+        script.setResultType((Class<List<Object>>) (Class<?>) List.class);
+        return script;
+    }
+
+    @Bean
     public ChannelTopic auctionEventsTopic() {
         return new ChannelTopic("auction:events");
     }

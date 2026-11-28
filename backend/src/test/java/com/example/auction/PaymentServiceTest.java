@@ -30,13 +30,15 @@ class PaymentServiceTest {
     @Mock DefaultRedisScript<List<Object>> payScript;
     @Mock ApplicationEventPublisher publisher;
     @Mock AuctionService auctionService;
+    @Mock NotificationService notifications;
+    @Mock ActivityService activity;
 
     PaymentService paymentService;
 
     @BeforeEach
     void setUp() {
         paymentService = new PaymentService(redis, payScript, publisher,
-                new ObjectMapper(), auctionService, 86400, 500);
+                new ObjectMapper(), auctionService, notifications, activity, 86400, 500);
     }
 
     @Test

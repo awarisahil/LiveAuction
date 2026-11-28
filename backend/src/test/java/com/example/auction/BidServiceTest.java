@@ -38,6 +38,8 @@ class BidServiceTest {
     @Mock ApplicationEventPublisher publisher;
     @Mock AuctionService auctionService;
     @Mock UserRepository users;
+    @Mock NotificationService notifications;
+    @Mock ActivityService activity;
 
     BidService bidService;
 
@@ -45,7 +47,8 @@ class BidServiceTest {
     void setUp() {
         lenient().when(redis.opsForList()).thenReturn(listOps);
         bidService = new BidService(redis, placeBidScript, publisher,
-                new ObjectMapper(), auctionService, users, 86400, 50, 30000);
+                new ObjectMapper(), auctionService, users, notifications, activity,
+                86400, 50, 30000);
     }
 
     @Test

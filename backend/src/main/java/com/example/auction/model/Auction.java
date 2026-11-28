@@ -16,6 +16,8 @@ public class Auction {
     private long startPriceCents;
     private long minIncrementCents;
     private long currentBidCents;
+    /** Optional Buy It Now price; 0 = disabled. */
+    private long buyNowPriceCents;
     /** Winning bidder's user id, or null. */
     private String leader;
     /** Winning bidder's display name, or null. */
@@ -49,6 +51,8 @@ public class Auction {
     public void setMinIncrementCents(long minIncrementCents) { this.minIncrementCents = minIncrementCents; }
     public long getCurrentBidCents() { return currentBidCents; }
     public void setCurrentBidCents(long currentBidCents) { this.currentBidCents = currentBidCents; }
+    public long getBuyNowPriceCents() { return buyNowPriceCents; }
+    public void setBuyNowPriceCents(long buyNowPriceCents) { this.buyNowPriceCents = buyNowPriceCents; }
     public String getLeader() { return leader; }
     public void setLeader(String leader) { this.leader = leader; }
     public String getLeaderName() { return leaderName; }

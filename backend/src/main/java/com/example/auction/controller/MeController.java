@@ -6,11 +6,11 @@ import com.example.auction.dto.DepositRequest;
 import com.example.auction.dto.PaymentReceipt;
 import com.example.auction.dto.UpdateProfileRequest;
 import com.example.auction.dto.UserView;
+import com.example.auction.dto.WithdrawRequest;
 import com.example.auction.model.Auction;
 import com.example.auction.model.Bid;
 import com.example.auction.repo.UserRepository;
-import com.example.auction.service.AuctionService;
-import com.example.auction.service.UserService;
+import com.example.auction.service.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @RestController
@@ -30,14 +31,26 @@ public class MeController {
     private final UserRepository users;
     private final StringRedisTemplate redis;
     private final ObjectMapper om;
+    private final NotificationService notifications;
+    private final WalletService wallets;
+    private final FollowService follows;
+    private final BadgeService badges;
+    private final SettingsService settings;
 
     public MeController(UserService userService, AuctionService auctionService,
-                        UserRepository users, StringRedisTemplate redis, ObjectMapper om) {
+                        UserRepository users, StringRedisTemplate redis, ObjectMapper om,
+                        NotificationService notifications, WalletService wallets,
+                        FollowService follows, BadgeService badges, SettingsService settings) {
         this.userService = userService;
         this.auctionService = auctionService;
         this.users = users;
         this.redis = redis;
         this.om = om;
+        this.notifications = notifications;
+        this.wallets = wallets;
+        this.follows = follows;
+        this.badges = badges;
+        this.settings = settings;
     }
 
     @GetMapping
@@ -51,11 +64,28 @@ public class MeController {
         return userService.updateProfile(Auth.require(request), body);
     }
 
+    // ---------- wallet ----------
+
     @PostMapping("/wallet/deposit")
     public UserView deposit(HttpServletRequest request,
                             @Valid @RequestBody DepositRequest body) {
         return userService.deposit(Auth.require(request), body.amountCents());
     }
+
+    @PostMapping("/wallet/withdraw")
+    public UserView withdraw(HttpServletRequest request,
+                             @Valid @RequestBody WithdrawRequest body) {
+        AuthUser auth = Auth.require(request);
+        wallets.withdraw(auth, body.amountCents());
+        return userService.profile(auth);
+    }
+
+    @GetMapping("/wallet/transactions")
+    public List<Map<String, Object>> walletTransactions(HttpServletRequest request) {
+        return wallets.transactions(Auth.require(request).id());
+    }
+
+    // ---------- activity ----------
 
     @GetMapping("/bids")
     public List<BidView> myBids(HttpServletRequest request) {
@@ -88,6 +118,7 @@ public class MeController {
         AuthUser auth = Auth.require(request);
         List<Auction> all = new ArrayList<>(auctionService.listActive(null, null));
         all.addAll(auctionService.listEnded());
+        all.addAll(auctionService.listScheduled());
         return all.stream().filter(a -> auth.id().equals(a.getSellerId())).toList();
     }
 
@@ -112,6 +143,60 @@ public class MeController {
         }
         return receipts;
     }
+
+    // ---------- notifications ----------
+
+    @GetMapping("/notifications")
+    public List<Map<String, Object>> notifications(HttpServletRequest request) {
+        return notifications.list(Auth.require(request));
+    }
+
+    @GetMapping("/notifications/unread-count")
+    public Map<String, Long> unreadCount(HttpServletRequest request) {
+        return Map.of("unread", notifications.unreadCount(Auth.require(request)));
+    }
+
+    @PostMapping("/notifications/read-all")
+    public void markAllRead(HttpServletRequest request) {
+        notifications.markAllRead(Auth.require(request));
+    }
+
+    // ---------- social ----------
+
+    @PutMapping("/follow/{userId}")
+    public void follow(HttpServletRequest request, @PathVariable String userId) {
+        follows.follow(Auth.require(request), userId);
+    }
+
+    @DeleteMapping("/follow/{userId}")
+    public void unfollow(HttpServletRequest request, @PathVariable String userId) {
+        follows.unfollow(Auth.require(request), userId);
+    }
+
+    @GetMapping("/following")
+    public List<UserView> following(HttpServletRequest request) {
+        return follows.following(Auth.require(request).id());
+    }
+
+    // ---------- gamification & preferences ----------
+
+    @GetMapping("/badges")
+    public List<String> badges(HttpServletRequest request) {
+        return badges.compute(Auth.require(request));
+    }
+
+    @GetMapping("/settings")
+    public Map<String, Boolean> settings(HttpServletRequest request) {
+        return settings.get(Auth.require(request).id());
+    }
+
+    @PutMapping("/settings")
+    public Map<String, Boolean> updateSettings(HttpServletRequest request,
+                                               @RequestBody Map<String, Boolean> body) {
+        return settings.update(Auth.require(request).id(), body);
+    }
+
+    // ---------- watchlist ----------
 
     @PutMapping("/watchlist/{auctionId}")
     public void watch(HttpServletRequest request, @PathVariable String auctionId) {
