@@ -67,12 +67,28 @@ export const api = {
   auction: (id) => request(`/auctions/${id}`),
   createAuction: (payload) =>
     request('/auctions', { method: 'POST', body: JSON.stringify(payload) }),
-  placeBid: (id, amountCents, idemKey) =>
+  placeBid: (id, amountCents, idemKey, maxAmountCents) =>
     request(`/auctions/${id}/bids`, {
       method: 'POST',
       headers: { 'Idempotency-Key': idemKey },
-      body: JSON.stringify({ amountCents }),
+      body: JSON.stringify(maxAmountCents ? { amountCents, maxAmountCents } : { amountCents }),
     }),
+  retractBid: (auctionId, bidId) =>
+    request(`/auctions/${auctionId}/bids/${bidId}/retract`, { method: 'POST', body: '{}' }),
+  buyNow: (id, idemKey) =>
+    request(`/auctions/${id}/buy-now`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idemKey },
+      body: '{}',
+    }),
+  extendAuction: (id, minutes) =>
+    request(`/auctions/${id}/extend`, { method: 'POST', body: JSON.stringify({ minutes }) }),
+  relist: (id, durationMinutes) =>
+    request(`/auctions/${id}/relist?durationMinutes=${durationMinutes}`, { method: 'POST', body: '{}' }),
+  askQuestion: (id, text) =>
+    request(`/auctions/${id}/questions`, { method: 'POST', body: JSON.stringify({ text }) }),
+  answerQuestion: (id, questionId, text) =>
+    request(`/auctions/${id}/questions/${questionId}/answer`, { method: 'POST', body: JSON.stringify({ text }) }),
   pay: (id, idemKey) =>
     request(`/auctions/${id}/payments`, {
       method: 'POST',
@@ -95,6 +111,33 @@ export const api = {
 
   // public profiles
   user: (id) => request(`/users/${id}`),
+  userRatings: (id) => request(`/users/${id}/ratings`),
+  rateUser: (id, stars, comment) =>
+    request(`/users/${id}/ratings`, { method: 'POST', body: JSON.stringify({ sellerId: id, stars, comment }) }),
+  follow: (id) => request(`/me/follow/${id}`, { method: 'PUT' }),
+  unfollow: (id) => request(`/me/follow/${id}`, { method: 'DELETE' }),
+  following: () => request('/me/following'),
+
+  // notifications & prefs
+  notifications: () => request('/me/notifications'),
+  unreadCount: () => request('/me/notifications/unread-count'),
+  markAllRead: () => request('/me/notifications/read-all', { method: 'POST', body: '{}' }),
+  myBadges: () => request('/me/badges'),
+  settings: () => request('/me/settings'),
+  updateSettings: (prefs) => request('/me/settings', { method: 'PUT', body: JSON.stringify(prefs) }),
+
+  // wallet extras
+  walletTx: () => request('/me/wallet/transactions'),
+  withdraw: (amountCents) =>
+    request('/me/wallet/withdraw', { method: 'POST', body: JSON.stringify({ amountCents }) }),
+
+  // discovery
+  endingSoon: () => request('/discovery/ending'),
+  trending: () => request('/discovery/trending'),
+  newest: () => request('/discovery/newest'),
+  categories: () => request('/categories'),
+  suggest: (q) => request(`/search/suggest?q=${encodeURIComponent(q)}`),
+  platformSummary: () => request('/platform/summary'),
 
   // admin
   adminStats: () => request('/admin/stats'),
@@ -103,4 +146,7 @@ export const api = {
     request(`/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   adminAuctions: () => request('/admin/auctions'),
   adminCancel: (id) => request(`/admin/auctions/${id}/cancel`, { method: 'POST', body: '{}' }),
+  adminActivity: () => request('/admin/activity'),
+  adminPlatform: () => request('/admin/platform'),
+  adminRefund: (id) => request(`/admin/auctions/${id}/refund`, { method: 'POST', body: '{}' }),
 };
