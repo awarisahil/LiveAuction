@@ -4,19 +4,24 @@ import { api } from '../api';
 import { useToast } from '../toast';
 import { fmt } from '../components/AuctionCard';
 
-const TABS = ['stats', 'users', 'auctions'];
+const TABS = ['stats', 'activity', 'users', 'auctions', 'platform'];
 
 export default function AdminPage() {
   const notify = useToast();
   const [tab, setTab] = useState('stats');
   const [stats, setStats] = useState(null);
+  const [activity, setActivity] = useState([]);
   const [users, setUsers] = useState([]);
   const [auctions, setAuctions] = useState([]);
+  const [platform, setPlatform] = useState(null);
 
   const load = useCallback(() => {
     if (tab === 'stats') api.adminStats().then(setStats).catch((e) => notify(e.message, 'error'));
+    if (tab === 'activity') api.adminActivity().then(setActivity).catch((e) => notify(e.message, 'error'));
     if (tab === 'users') api.adminUsers().then(setUsers).catch((e) => notify(e.message, 'error'));
     if (tab === 'auctions') api.adminAuctions().then(setAuctions).catch((e) => notify(e.message, 'error'));
+    if (tab === 'platform') api.adminPlatform().then(setPlatform).catch((e) => notify(e.message, 'error'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, notify]);
 
   useEffect(load, [load]);
@@ -41,14 +46,22 @@ export default function AdminPage() {
     }
   };
 
+  const refundAuction = async (id) => {
+    try {
+      await api.adminRefund(id);
+      notify('Payment refunded', 'success');
+      load();
+    } catch (e) {
+      notify(e.message, 'error');
+    }
+  };
+
   return (
     <main className="detail">
       <h2>Admin console</h2>
       <div className="tabs">
         {TABS.map((t) => (
-          <button key={t} className={`chip ${tab === t ? 'chip-active' : ''}`} onClick={() => setTab(t)}>
-            {t}
-          </button>
+          <button key={t} className={`chip ${tab === t ? 'chip-active' : ''}`} onClick={() => setTab(t)}>{t}</button>
         ))}
       </div>
 
@@ -56,11 +69,25 @@ export default function AdminPage() {
         <div className="stats-grid">
           <div className="stat-card"><p className="muted">Registered users</p><p className="stat-num">{stats.users}</p></div>
           <div className="stat-card"><p className="muted">Live auctions</p><p className="stat-num">{stats.activeAuctions}</p></div>
+          <div className="stat-card"><p className="muted">Scheduled</p><p className="stat-num">{stats.scheduledAuctions}</p></div>
           <div className="stat-card"><p className="muted">Finished auctions</p><p className="stat-num">{stats.endedAuctions}</p></div>
           <div className="stat-card"><p className="muted">Total bids</p><p className="stat-num">{stats.totalBids}</p></div>
           <div className="stat-card"><p className="muted">Gross merchandise value</p><p className="stat-num">{fmt(stats.grossMerchandiseValueCents)}</p></div>
           <div className="stat-card"><p className="muted">Platform revenue (5%)</p><p className="stat-num">{fmt(stats.platformRevenueCents)}</p></div>
         </div>
+      )}
+
+      {tab === 'activity' && (
+        <ul className="bids">
+          {activity.map((a, i) => (
+            <li key={i}>
+              <span className="badge badge-ended">{a.type}</span>
+              <span>{a.text}</span>
+              <span className="muted">{new Date(a.at).toLocaleString()}</span>
+            </li>
+          ))}
+          {activity.length === 0 && <li className="muted">No activity recorded yet.</li>}
+        </ul>
       )}
 
       {tab === 'users' && (
@@ -100,7 +127,7 @@ export default function AdminPage() {
       {tab === 'auctions' && (
         <table className="admin-table">
           <thead>
-            <tr><th>Title</th><th>Seller</th><th>Status</th><th>Current bid</th><th>Bids</th><th>Action</th></tr>
+            <tr><th>Title</th><th>Seller</th><th>Status</th><th>Current bid</th><th>Bids</th><th>Actions</th></tr>
           </thead>
           <tbody>
             {auctions.map((a) => (
@@ -110,15 +137,26 @@ export default function AdminPage() {
                 <td>{a.status}{a.paid ? ' · PAID' : ''}</td>
                 <td>{fmt(a.currentBidCents)}</td>
                 <td>{a.bidCount}</td>
-                <td>
+                <td className="actions">
                   {a.status === 'ACTIVE' && (
                     <button className="ghost small" onClick={() => cancelAuction(a.id)}>Cancel</button>
+                  )}
+                  {a.paid && (
+                    <button className="ghost small" onClick={() => refundAuction(a.id)}>Refund</button>
                   )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+
+      {tab === 'platform' && platform && (
+        <div className="stats-grid">
+          <div className="stat-card"><p className="muted">Platform fee</p><p className="stat-num">{platform.feeBps / 100}%</p></div>
+          <div className="stat-card"><p className="muted">Anti-snipe window</p><p className="stat-num">{platform.antiSnipeMs / 1000}s</p></div>
+          <div className="stat-card"><p className="muted">Wallet cap</p><p className="stat-num">{fmt(platform.maxWalletCents)}</p></div>
+        </div>
       )}
     </main>
   );

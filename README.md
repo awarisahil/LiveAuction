@@ -1,11 +1,12 @@
 # BoltBid — Live Auction Platform
 
 A full-featured real-time auction platform: WebSocket-powered live bidding,
-accounts with roles (buyer / seller / admin), seller listings, wallet payments
-with automatic seller payouts, anti-sniping countdowns, and an admin console.
+accounts with roles (buyer / seller / admin), seller listings with Buy It Now
+and scheduled starts, proxy (max-bid) bidding, anti-sniping, wallet payments
+with automatic payouts, ratings, notifications, and an admin console.
 
 - **Backend:** Spring Boot 3 (Java 17), JWT auth, Spring WebSocket/STOMP, Spring Data Redis (Lua scripts)
-- **Frontend:** React 18 + Vite + React Router, STOMP over SockJS
+- **Frontend:** React 18 + Vite + React Router, STOMP over SockJS, dark/light themes
 - **Infra:** Docker Compose (Redis + backend + frontend)
 
 ## Quick start
@@ -32,77 +33,83 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 
 Reseed anytime: `redis-cli flushall` then restart the backend.
 
-## Features
+## Feature map
 
-**Accounts & trust** — register as buyer or seller, BCrypt-hashed passwords,
-JWT sessions. Banned accounts can't bid; sellers can't bid on their own
-listings; admins can ban/unban, promote/demote roles, and cancel auctions.
+**Accounts & trust** — JWT sessions, BCrypt passwords, buyer/seller roles,
+ban/unban, role management, sellers can't bid on their own listings.
 
-**Selling** — sellers list items with category, starting price, minimum
-increment, duration (1 min – 7 days), photo emoji or image URL. Live catalog
-with search + category filters.
+**Selling** — category, description, start price, min increment, duration
+(1 min – 7 days), photo emoji or image URL, optional **Buy It Now** price,
+optional **scheduled start** (goes live automatically). Seller tools:
+deadline extension, relisting unsold items.
 
-**Bidding** — every bid runs as one atomic Redis Lua script: status/deadline
-check, minimum-increment check, state update, history append, idempotency
-record. Idempotency keys make retries safe (replays return the original
-result, never a duplicate bid). **Anti-sniping:** a bid in the final 30s
-extends the deadline by 30s.
+**Bidding** — one atomic Lua script per bid: status/deadline checks,
+minimum increment, anti-sniping (last-30s bids extend 30s), history,
+idempotency, and **proxy wars** (max-bid ceilings auto-counter each other).
+Bid retraction while not leading and >60s remain.
 
-**Wallet payments** — winners settle from their wallet (instant demo
-deposits). Settlement is a single atomic script: winner guard, single-payment
-guard, balance check, buyer debit, seller credit (95%), platform fee (5%),
-receipt, idempotency. Sellers are paid out automatically.
+**Discovery** — text search with autocomplete suggestions, category filters,
+price range, sorting (ending / newest / bids / price), "ending soon",
+"trending" and "new listings" feeds, similar-auction rows.
 
-**Profiles** — avatar/bio, wallet, bid history, winnings (with pay status),
-listings, payment receipts, watchlist with star toggles on every auction.
+**Wallet** — instant demo deposits, withdrawal, full transaction ledger,
+atomic settlement (buyer debit, 95% seller payout, 5% platform fee), admin
+refunds.
 
-**Admin console** — platform stats (users, live/finished auctions, total
-bids, GMV, revenue), user management, auction moderation.
+**Social** — public profiles with stats, seller ratings & reviews (only
+verified buyers can rate), follow sellers, achievement badges, per-auction
+buyer-to-seller Q&A.
 
-**Realtime** — STOMP topics per auction push bids, extensions, ends,
-cancellations and payments to all connected clients; a Redis pub/sub bridge
-with instance-id dedup fans events out across stateless replicas.
+**Notifications** — inbox with unread badge (outbid, ending soon, won, sold,
+questions answered, ratings), per-category preference toggles.
+
+**Admin console** — stats, live activity feed, user management, auction
+cancel/refund, platform config (fee, anti-snipe window, wallet cap).
+
+**Realtime** — per-auction STOMP topics push bids and lifecycle events;
+Redis pub/sub bridge with instance-id dedup scales WebSocket fan-out across
+stateless replicas.
 
 ## HTTP API overview
 
-Auth: `POST /api/auth/register` · `POST /api/auth/login` (both → `{token, user}`)
+Auth: `POST /api/auth/register` · `POST /api/auth/login`
 
-Auctions: `GET /api/auctions?q=&category=` · `GET /api/auctions/{id}` ·
-`POST /api/auctions` (SELLER) · `POST /api/auctions/{id}/bids` (auth,
-`Idempotency-Key` header) · `POST /api/auctions/{id}/payments` (winner, auth,
-idem key)
+Auctions: `GET /api/auctions?q=&category=&sort=&minCents=&maxCents=` ·
+`GET /api/auctions/{id}` (includes Q&A) · `POST /api/auctions` (SELLER) ·
+`POST /api/auctions/{id}/bids` (`{amountCents, maxAmountCents?}`, idem key) ·
+`POST /api/auctions/{id}/bids/{bidId}/retract` ·
+`POST /api/auctions/{id}/buy-now` (idem key) ·
+`POST /api/auctions/{id}/extend` · `POST /api/auctions/{id}/relist?durationMinutes=` ·
+`POST /api/auctions/{id}/questions` + `/{questionId}/answer` ·
+`POST /api/auctions/{id}/payments` (winner, idem key)
 
-Me: `GET/PATCH /api/me` · `POST /api/me/wallet/deposit` ·
-`GET /api/me/bids|winnings|listings|payments|watchlist` ·
-`PUT/DELETE /api/me/watchlist/{id}`
+Me: `GET/PATCH /api/me` · wallet `deposit` / `withdraw` / `transactions` ·
+`bids` · `winnings` · `listings` · `payments` · `watchlist` (GET/PUT/DELETE) ·
+`notifications` (+ `unread-count`, `read-all`) · `following` (+`/api/me/follow/{id}`) ·
+`badges` · `settings` (GET/PUT)
 
-Users: `GET /api/users/{id}` (public profile + stats)
+Users: `GET /api/users/{id}` · `GET/POST /api/users/{id}/ratings` ·
+`GET /api/users/{id}/followers`
 
-Admin: `GET /api/admin/stats|users|auctions` · `PATCH /api/admin/users/{id}` ·
-`POST /api/admin/auctions/{id}/cancel`
+Discovery: `GET /api/discovery/ending|trending|newest` · `GET /api/categories` ·
+`GET /api/search/suggest?q=` · `GET /api/platform/summary` · `GET /api/health`
 
-Errors are JSON: `{ "error", "message", ... }` (`BID_TOO_LOW` includes
-`minNextCents`).
+Admin: `stats` · `activity` · `platform` · `users` (+ `GET /users/{id}`) ·
+`PATCH /users/{id}` · `auctions` · `POST /auctions/{id}/cancel|refund`
 
 ## Architecture
 
-```
-React SPA ──HTTP/JWT──▶ Spring Boot API ──Lua──▶ Redis (catalog, state, wallets, idempotency)
-     ▲   └────STOMP/SockJS────▶ WsRelay ◀──pub/sub (instance-tagged)──┘
-     └──────────────── /topic/auction/{id}/bids | /events ◀── AuctionCloser (1s tick)
-```
-
-Integrity invariants live in Lua and run atomically under concurrency:
-bid placement (`place_bid.lua`), wallet settlement (`pay.lua`), and status
-transitions (`claim_end.lua`, `set_status.lua`).
+Integrity invariants run as atomic Lua scripts: `place_bid.lua` (bidding +
+proxy resolution), `buy_now.lua` (instant purchase), `pay.lua` (settlement +
+ledger), `refund.lua` (reversal), `claim_end.lua` + `set_status.lua`
+(lifecycle). All writes are idempotency-keyed; reads merge the catalog JSON
+with the hot-state hash.
 
 ## Development status
 
-- Backend: 12 unit tests green (`mvn test`) covering bid/payment outcomes,
-  idempotent replay, and trust guards.
-- Full lifecycle smoke-tested against a live stack (register → list → bid →
-  outbid → auto-close → wallet payment → payouts → admin stats).
+- Backend unit tests: bid/payment outcomes, idempotent replay, trust guards.
+- Full lifecycle smoke-tested end-to-end (list → bid → proxy war → close →
+  wallet settle → payout → rating).
 
-Not included (natural next steps): ratings & reviews, email verification,
-image upload storage, real payment gateway (Stripe), saved searches,
-notifications inbox, horizontal-scale load tests.
+Next steps: email verification, real image uploads, Stripe payouts, saved
+searches, load testing.

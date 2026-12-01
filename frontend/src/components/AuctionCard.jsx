@@ -24,10 +24,13 @@ export default function AuctionCard({ auction: a, watched = false }) {
           <div className="card-emoji">{a.imageEmoji}</div>
         )}
         <div className="card-body">
-          <span className="cat-badge">{a.category}</span>
+          <div className="card-tags">
+            <span className="cat-badge">{a.category}</span>
+            {a.buyNowPriceCents > 0 && <span className="bin-badge">Buy it now {fmt(a.buyNowPriceCents)}</span>}
+          </div>
           <h3>{a.title}</h3>
           <p className="muted">
-            {a.bidCount} bids · seller{' '}
+            <span className={a.bidCount > 0 ? 'bid-chip' : ''}>{a.bidCount} bids</span> · seller{' '}
             <Link to={`/user/${a.sellerId}`} className="seller-link" onClick={(e) => e.stopPropagation()}>
               {a.sellerName}
             </Link>

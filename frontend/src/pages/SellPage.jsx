@@ -28,6 +28,8 @@ export default function SellPage() {
     durationMinutes: 10,
     imageEmoji: EMOJIS[0],
     imageUrl: '',
+    buyNow: '',
+    startsIn: 0,
   });
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -48,8 +50,10 @@ export default function SellPage() {
         durationMinutes: Number(form.durationMinutes),
         imageEmoji: form.imageEmoji,
         imageUrl: form.imageUrl || null,
+        buyNowPriceCents: form.buyNow ? Math.round(parseFloat(form.buyNow) * 100) : null,
+        startsInMinutes: form.startsIn ? Number(form.startsIn) : null,
       });
-      notify('Your listing is live!', 'success');
+      notify(auction.status === 'SCHEDULED' ? 'Auction scheduled!' : 'Your listing is live!', 'success');
       navigate(`/auction/${auction.id}`);
     } catch (err) {
       setError(err.message);
@@ -86,6 +90,22 @@ export default function SellPage() {
             <label>Duration</label>
             <select value={form.durationMinutes} onChange={set('durationMinutes')}>
               {DURATIONS.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div className="form-row">
+          <div>
+            <label>Buy It Now price ($, optional)</label>
+            <input type="number" step="0.01" min="0" value={form.buyNow} onChange={set('buyNow')} placeholder="No instant purchase" />
+          </div>
+          <div>
+            <label>Start</label>
+            <select value={form.startsIn} onChange={set('startsIn')}>
+              <option value={0}>Immediately</option>
+              <option value={2}>In 2 minutes</option>
+              <option value={10}>In 10 minutes</option>
+              <option value={60}>In 1 hour</option>
             </select>
           </div>
         </div>

@@ -57,10 +57,13 @@ export const api = {
     request('/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
 
   // auctions
-  auctions: (q = '', category = '') => {
+  auctions: (q = '', category = '', { sort, minCents, maxCents } = {}) => {
     const params = new URLSearchParams();
     if (q) params.set('q', q);
     if (category) params.set('category', category);
+    if (sort) params.set('sort', sort);
+    if (minCents) params.set('minCents', minCents);
+    if (maxCents) params.set('maxCents', maxCents);
     const suffix = params.toString() ? `?${params}` : '';
     return request(`/auctions${suffix}`);
   },

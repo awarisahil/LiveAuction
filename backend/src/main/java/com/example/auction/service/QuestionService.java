@@ -4,6 +4,7 @@ import com.example.auction.auth.AuthUser;
 import com.example.auction.exception.AuctionExceptions;
 import com.example.auction.model.Auction;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -72,7 +73,7 @@ public class QuestionService {
                     if (tree.hasNonNull("answer")) {
                         throw new AuctionExceptions.ConflictException("Already answered");
                     }
-                    var updated = tree.deepCopy();
+                    ObjectNode updated = ((ObjectNode) tree).deepCopy();
                     updated.put("answer", text == null ? "" : text.trim());
                     updated.put("answeredAt", System.currentTimeMillis());
                     redis.opsForList().set(questionsKey(auctionId), i, om.writeValueAsString(updated));

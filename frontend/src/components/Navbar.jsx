@@ -1,5 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth';
+import NotificationBell from './NotificationBell';
+import ThemeToggle from './ThemeToggle';
 
 export default function Navbar() {
   const { user, logout } = useAuth();
@@ -15,6 +17,8 @@ export default function Navbar() {
         {user?.role === 'ADMIN' && <Link to="/admin" className="nav-admin">Admin</Link>}
       </nav>
       <div className="nav-right">
+        <ThemeToggle />
+        <NotificationBell />
         {user ? (
           <>
             <span className="who">
