@@ -32,6 +32,7 @@ public class PaymentService {
     private final AuctionService auctionService;
     private final NotificationService notifications;
     private final ActivityService activity;
+    private final ShipmentService shipments;
     private final long idemTtlSeconds;
     private final long feeBps;
 
@@ -42,6 +43,7 @@ public class PaymentService {
                           AuctionService auctionService,
                           NotificationService notifications,
                           ActivityService activity,
+                          ShipmentService shipments,
                           @Value("${auction.idempotency-ttl-seconds:86400}") long idemTtlSeconds,
                           @Value("${auction.platform-fee-bps:500}") long feeBps) {
         this.redis = redis;
@@ -51,6 +53,7 @@ public class PaymentService {
         this.auctionService = auctionService;
         this.notifications = notifications;
         this.activity = activity;
+        this.shipments = shipments;
         this.idemTtlSeconds = idemTtlSeconds;
         this.feeBps = feeBps;
     }
@@ -115,6 +118,7 @@ public class PaymentService {
                     auctionId);
             activity.record("payment", "Payment of " + (receipt.amountCents() / 100.0)
                     + " for \"" + auction.getTitle() + "\"", auctionId);
+            shipments.create(auctionId, payerId, auction.getSellerId());
         } catch (Exception ignored) {
             // receipt is durable; broadcast failure must not fail the request
         }

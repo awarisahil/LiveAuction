@@ -18,6 +18,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,11 +37,17 @@ public class MeController {
     private final FollowService follows;
     private final BadgeService badges;
     private final SettingsService settings;
+    private final SummaryService summaryService;
+    private final UserBlockService blocks;
+    private final ShipmentService shipments;
+    private final AuthService authService;
 
     public MeController(UserService userService, AuctionService auctionService,
                         UserRepository users, StringRedisTemplate redis, ObjectMapper om,
                         NotificationService notifications, WalletService wallets,
-                        FollowService follows, BadgeService badges, SettingsService settings) {
+                        FollowService follows, BadgeService badges, SettingsService settings,
+                        SummaryService summaryService, UserBlockService blocks,
+                        ShipmentService shipments, AuthService authService) {
         this.userService = userService;
         this.auctionService = auctionService;
         this.users = users;
@@ -51,6 +58,10 @@ public class MeController {
         this.follows = follows;
         this.badges = badges;
         this.settings = settings;
+        this.summaryService = summaryService;
+        this.blocks = blocks;
+        this.shipments = shipments;
+        this.authService = authService;
     }
 
     @GetMapping
@@ -194,6 +205,100 @@ public class MeController {
     public Map<String, Boolean> updateSettings(HttpServletRequest request,
                                                @RequestBody Map<String, Boolean> body) {
         return settings.update(Auth.require(request).id(), body);
+    }
+
+    // ---------- profile dashboard, security & safety ----------
+
+    @GetMapping("/summary")
+    public Map<String, Object> summary(HttpServletRequest request) {
+        return summaryService.profileSummary(Auth.require(request));
+    }
+
+    @GetMapping("/seller-dashboard")
+    public Map<String, Object> sellerDashboard(HttpServletRequest request) {
+        return summaryService.sellerDashboard(Auth.require(request));
+    }
+
+    @GetMapping("/flags")
+    public Map<String, Object> flags(HttpServletRequest request) {
+        AuthUser auth = Auth.require(request);
+        return Map.of("emailVerified", userService.isEmailVerified(auth.id()));
+    }
+
+    @PostMapping("/verify-email")
+    public Map<String, Object> verifyEmail(HttpServletRequest request) {
+        AuthUser auth = Auth.require(request);
+        userService.verifyEmail(auth);
+        notifications.record(auth.id(), "rating", "Your email has been verified (demo)", null);
+        return Map.of("emailVerified", true);
+    }
+
+    @PostMapping("/auth/change-password")
+    public void changePassword(HttpServletRequest request, @RequestBody Map<String, String> body) {
+        authService.changePassword(Auth.require(request),
+                body.get("currentPassword"), body.get("newPassword"));
+    }
+
+    @GetMapping("/export")
+    public Map<String, Object> exportMyData(HttpServletRequest request) {
+        AuthUser auth = Auth.require(request);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("profile", userService.profile(auth));
+        data.put("summary", summaryService.profileSummary(auth));
+        data.put("bids", myBids(request));
+        data.put("winnings", auctionService.listEnded().stream()
+                .filter(a -> auth.id().equals(a.getLeader())).toList());
+        data.put("listings", listings(request));
+        data.put("payments", payments(request));
+        data.put("walletTransactions", wallets.transactions(auth.id()));
+        data.put("settings", settings.get(auth.id()));
+        data.put("exportedAt", System.currentTimeMillis());
+        return data;
+    }
+
+    // ---------- blocks & reports ----------
+
+    @PutMapping("/block/{userId}")
+    public void block(HttpServletRequest request, @PathVariable String userId) {
+        blocks.block(Auth.require(request), userId);
+    }
+
+    @DeleteMapping("/block/{userId}")
+    public void unblock(HttpServletRequest request, @PathVariable String userId) {
+        blocks.unblock(Auth.require(request), userId);
+    }
+
+    @GetMapping("/blocked")
+    public List<UserView> blocked(HttpServletRequest request) {
+        return blocks.blockedList(Auth.require(request).id()).stream()
+                .map(u -> {
+                    u.setBalanceCents(users.balance(u.getId()));
+                    return UserView.of(u);
+                })
+                .toList();
+    }
+
+    @PostMapping("/feedback")
+    public void feedback(HttpServletRequest request, @RequestBody Map<String, String> body) {
+        AuthUser auth = Auth.require(request);
+        String text = body.get("text") == null ? "" : body.get("text").trim();
+        if (text.isEmpty() || text.length() > 500) {
+            throw new com.example.auction.exception.AuctionExceptions.ValidationException("Feedback must be 1-500 characters");
+        }
+        try {
+            String json = om.writeValueAsString(Map.of(
+                    "userId", auth.id(), "name", auth.name(), "text", text,
+                    "at", System.currentTimeMillis()));
+            redis.opsForList().leftPush("feedback:all", json);
+            redis.opsForList().trim("feedback:all", 0, 199);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to store feedback", e);
+        }
+    }
+
+    @PostMapping("/purchases/{auctionId}/confirm-delivery")
+    public Map<String, Object> confirmDelivery(HttpServletRequest request, @PathVariable String auctionId) {
+        return shipments.confirmDelivery(Auth.require(request), auctionId);
     }
 
     // ---------- watchlist ----------

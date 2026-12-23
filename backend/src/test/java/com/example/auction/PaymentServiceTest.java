@@ -5,6 +5,7 @@ import com.example.auction.exception.AuctionExceptions;
 import com.example.auction.model.Auction;
 import com.example.auction.service.AuctionService;
 import com.example.auction.service.PaymentService;
+import com.example.auction.service.ShipmentService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,13 +33,14 @@ class PaymentServiceTest {
     @Mock AuctionService auctionService;
     @Mock NotificationService notifications;
     @Mock ActivityService activity;
+    @Mock ShipmentService shipments;
 
     PaymentService paymentService;
 
     @BeforeEach
     void setUp() {
         paymentService = new PaymentService(redis, payScript, publisher,
-                new ObjectMapper(), auctionService, notifications, activity, 86400, 500);
+                new ObjectMapper(), auctionService, notifications, activity, shipments, 86400, 500);
     }
 
     @Test

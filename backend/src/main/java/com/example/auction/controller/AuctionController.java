@@ -30,10 +30,17 @@ public class AuctionController {
 
     private final AuctionService auctionService;
     private final QuestionService questions;
+    private final SummaryService watchers;
+    private final ReportService reports;
+    private final ShipmentService shipments;
 
-    public AuctionController(AuctionService auctionService, QuestionService questions) {
+    public AuctionController(AuctionService auctionService, QuestionService questions,
+                             SummaryService watchers, ReportService reports, ShipmentService shipments) {
         this.auctionService = auctionService;
         this.questions = questions;
+        this.watchers = watchers;
+        this.reports = reports;
+        this.shipments = shipments;
     }
 
     @GetMapping
@@ -78,6 +85,25 @@ public class AuctionController {
     public Auction relist(HttpServletRequest request, @PathVariable String id,
                           @RequestParam @jakarta.validation.constraints.Min(1) int durationMinutes) {
         return auctionService.relist(id, Auth.require(request), durationMinutes);
+    }
+
+    // ---------- engagement & safety ----------
+
+    @GetMapping("/{id}/watchers")
+    public Map<String, Object> watchers(@PathVariable String id) {
+        auctionService.get(id);
+        return Map.of("count", watchers.watcherCount(id));
+    }
+
+    @PostMapping("/{id}/report")
+    public Map<String, Object> report(HttpServletRequest request, @PathVariable String id,
+                                      @RequestBody Map<String, String> body) {
+        return reports.report(Auth.require(request), id, body.get("reason"));
+    }
+
+    @GetMapping("/{id}/shipment")
+    public Map<String, Object> shipment(@PathVariable String id) {
+        return shipments.get(id);
     }
 
     // ---------- Q&A ----------

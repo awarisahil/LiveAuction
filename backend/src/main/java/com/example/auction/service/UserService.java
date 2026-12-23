@@ -98,4 +98,17 @@ public class UserService {
         users.save(target);
         return UserView.of(target);
     }
+
+    // ---------- account flags (demo email verification) ----------
+
+    /** Simulated email verification: instantly marks the account verified. */
+    public void verifyEmail(AuthUser auth) {
+        requireUser(auth.id());
+        redis.opsForHash().put("user:" + auth.id() + ":flags", "emailVerified", "1");
+    }
+
+    public boolean isEmailVerified(String userId) {
+        Object value = redis.opsForHash().get("user:" + userId + ":flags", "emailVerified");
+        return value != null && "1".equals(value.toString());
+    }
 }

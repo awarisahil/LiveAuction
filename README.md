@@ -105,6 +105,18 @@ ledger), `refund.lua` (reversal), `claim_end.lua` + `set_status.lua`
 (lifecycle). All writes are idempotency-keyed; reads merge the catalog JSON
 with the hot-state hash.
 
+## v4 additions
+
+Profiles redesigned (cover header, avatar ring, level/XP bar, stat cards,
+badges, 12 sections including seller dashboard, security center with password
+change + demo email verification + data export, blocked-users manager,
+feedback form). Order tracking with a live shipment timeline
+(PAID → SHIPPED → IN_TRANSIT → DELIVERED, buyer can confirm delivery).
+Seller blocking enforced at bid time. Listing reports with an admin review
+feed. Site-wide announcement banner (admin-controlled). Leaderboards, search
+facets with live counts, watchers count per auction, price-history sparkline,
+share-link copy, demo password reset.
+
 ## Development status
 
 - Backend unit tests: bid/payment outcomes, idempotent replay, trust guards.

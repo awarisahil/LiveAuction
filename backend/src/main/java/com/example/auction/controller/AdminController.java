@@ -29,6 +29,9 @@ public class AdminController {
     private final StringRedisTemplate redis;
     private final ActivityService activityService;
     private final NotificationService notifications;
+    private final ReportService reportService;
+    private final AnnouncementService announcements;
+    private final ObjectMapper om;
     private final DefaultRedisScript<List<Object>> refundScript;
     private final long feeBps;
     private final long antiSnipeMs;
@@ -37,6 +40,8 @@ public class AdminController {
     public AdminController(UserService userService, AuctionService auctionService,
                            UserRepository users, StringRedisTemplate redis,
                            ActivityService activityService, NotificationService notifications,
+                           ReportService reportService, AnnouncementService announcements,
+                           ObjectMapper om,
                            DefaultRedisScript<List<Object>> refundScript,
                            @Value("${auction.platform-fee-bps:500}") long feeBps,
                            @Value("${auction.anti-snipe-ms:30000}") long antiSnipeMs,
@@ -47,6 +52,9 @@ public class AdminController {
         this.redis = redis;
         this.activityService = activityService;
         this.notifications = notifications;
+        this.reportService = reportService;
+        this.announcements = announcements;
+        this.om = om;
         this.refundScript = refundScript;
         this.feeBps = feeBps;
         this.antiSnipeMs = antiSnipeMs;
@@ -122,6 +130,47 @@ public class AdminController {
     @PostMapping("/auctions/{id}/cancel")
     public Auction cancel(HttpServletRequest request, @PathVariable String id) {
         return auctionService.cancel(id, Auth.requireRole(request, "ADMIN"));
+    }
+
+    // ---------- reports, feedback, announcements ----------
+
+    @GetMapping("/reports")
+    public List<Map<String, Object>> reports(HttpServletRequest request) {
+        Auth.requireRole(request, "ADMIN");
+        return reportService.listAll();
+    }
+
+    @GetMapping("/feedback")
+    public List<Map<String, Object>> feedback(HttpServletRequest request) {
+        Auth.requireRole(request, "ADMIN");
+        List<String> raw = redis.opsForList().range("feedback:all", 0, 199);
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (raw == null) return out;
+        for (String json : raw) {
+            try {
+                out.add(om.readValue(json, Map.class));
+            } catch (Exception ignored) {
+                // skip malformed
+            }
+        }
+        return out;
+    }
+
+    @DeleteMapping("/feedback")
+    public void clearFeedback(HttpServletRequest request) {
+        Auth.requireRole(request, "ADMIN");
+        redis.delete("feedback:all");
+    }
+
+    @PostMapping("/announcement")
+    public void setAnnouncement(HttpServletRequest request, @RequestBody Map<String, String> body) {
+        announcements.set(Auth.requireRole(request, "ADMIN"), body.get("text"));
+    }
+
+    @DeleteMapping("/announcement")
+    public void clearAnnouncement(HttpServletRequest request) {
+        Auth.requireRole(request, "ADMIN");
+        announcements.clear();
     }
 
     /** Reverses a settled payment: refunds the buyer, claws back seller proceeds. */

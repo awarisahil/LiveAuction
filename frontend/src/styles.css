@@ -199,6 +199,45 @@ button.ghost.small { padding: 0.35rem 0.6rem; font-size: 0.8rem; }
 .w30 { width: 30%; } .w40 { width: 40%; } .w60 { width: 60%; } .w100 { width: 100%; }
 .skeleton-table { display: flex; flex-direction: column; gap: 0.6rem; }
 
+/* ---------- v4: profile cover, levels, timeline, banner ---------- */
+.profile-cover { background: var(--panel); border: 1px solid #232833; border-radius: 16px; overflow: hidden; }
+.cover-gradient { height: 88px; background: linear-gradient(120deg, var(--accent), var(--blue), var(--green)); }
+.cover-body { display: flex; gap: 1.4rem; padding: 0 1.5rem 1.2rem; margin-top: -34px; align-items: flex-end; flex-wrap: wrap; }
+.avatar-ring { background: var(--panel); border-radius: 50%; padding: 6px; box-shadow: 0 4px 16px rgba(0,0,0,0.3); }
+.avatar-xl { font-size: 3.6rem; line-height: 1.2; }
+.cover-info { flex: 1; min-width: 220px; }
+.cover-bio { margin: 0.3rem 0; }
+.cover-side { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-end; }
+.level-box { text-align: right; }
+.level-bar { width: 150px; height: 8px; background: var(--panel-2); border-radius: 999px; overflow: hidden; margin: 0.2rem 0; }
+.level-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--green)); transition: width 0.4s; }
+.cover-editor { padding: 0 1.5rem 1.2rem; }
+.verified-badge { color: var(--green); font-size: 0.8rem; font-weight: 700; border: 1px solid var(--green); border-radius: 999px; padding: 0.1rem 0.5rem; vertical-align: middle; }
+.trophy { margin-right: 0.3rem; }
+.profile-stats { margin: 1rem 0; }
+.profile-wallet { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.feedback-form { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1rem; border-top: 1px solid #232833; padding-top: 1rem; }
+.follow-row { display: inline-flex; gap: 0.4rem; }
+.success-note { color: var(--green); font-size: 0.88rem; }
+
+.announce-banner { background: linear-gradient(90deg, rgba(240,180,41,0.18), rgba(76,154,255,0.18)); border: 1px solid var(--accent); border-radius: 12px; padding: 0.7rem 1.1rem; margin: 0.8rem 0; font-weight: 600; }
+.leaderboard-strip { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; background: var(--panel); border: 1px solid #232833; border-radius: 12px; padding: 0.9rem 1.2rem; margin-bottom: 1rem; }
+.leader-row { display: flex; justify-content: space-between; margin: 0.15rem 0; font-size: 0.9rem; }
+@media (max-width: 640px) { .leaderboard-strip { grid-template-columns: 1fr; } }
+
+.sparkline { width: 220px; height: 48px; color: var(--accent); display: block; margin: 0.4rem 0; }
+.shipment-box { margin-top: 1rem; background: var(--panel); border: 1px solid #232833; border-radius: 12px; padding: 1rem 1.25rem; }
+.timeline { display: flex; align-items: flex-start; margin: 0.6rem 0; }
+.timeline-step { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.3rem; position: relative; }
+.timeline-step::before { content: ''; position: absolute; top: 7px; left: -50%; width: 100%; height: 2px; background: var(--panel-2); z-index: 0; }
+.timeline-step:first-child::before { display: none; }
+.timeline-step.done::before, .timeline-step.current::before { background: var(--green); }
+.timeline-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--panel-2); border: 2px solid var(--muted); z-index: 1; }
+.timeline-step.done .timeline-dot { background: var(--green); border-color: var(--green); }
+.timeline-step.current .timeline-dot { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 4px rgba(240,180,41,0.25); }
+.timeline-label { font-size: 0.72rem; color: var(--muted); text-transform: capitalize; }
+.timeline-step.current .timeline-label { color: var(--accent); font-weight: 700; }
+
 /* ---------- footer & toasts ---------- */
 .footer { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; border-top: 1px solid #232833; margin-top: 3rem; padding: 1.2rem 0; font-size: 0.85rem; }
 .toasts { position: fixed; top: 1rem; right: 1rem; display: flex; flex-direction: column; gap: 0.5rem; z-index: 50; }

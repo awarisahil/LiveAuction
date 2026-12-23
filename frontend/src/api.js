@@ -55,6 +55,8 @@ export const api = {
     request('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   register: (payload) =>
     request('/auth/register', { method: 'POST', body: JSON.stringify(payload) }),
+  resetPassword: (email, newPassword) =>
+    request('/auth/reset-password', { method: 'POST', body: JSON.stringify({ email, newPassword }) }),
 
   // auctions
   auctions: (q = '', category = '', { sort, minCents, maxCents } = {}) => {
@@ -92,6 +94,12 @@ export const api = {
     request(`/auctions/${id}/questions`, { method: 'POST', body: JSON.stringify({ text }) }),
   answerQuestion: (id, questionId, text) =>
     request(`/auctions/${id}/questions/${questionId}/answer`, { method: 'POST', body: JSON.stringify({ text }) }),
+  watchers: (id) => request(`/auctions/${id}/watchers`),
+  reportAuction: (id, reason) =>
+    request(`/auctions/${id}/report`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  shipment: (id) => request(`/auctions/${id}/shipment`),
+  confirmDelivery: (auctionId) =>
+    request(`/me/purchases/${auctionId}/confirm-delivery`, { method: 'POST', body: '{}' }),
   pay: (id, idemKey) =>
     request(`/auctions/${id}/payments`, {
       method: 'POST',
@@ -141,6 +149,28 @@ export const api = {
   categories: () => request('/categories'),
   suggest: (q) => request(`/search/suggest?q=${encodeURIComponent(q)}`),
   platformSummary: () => request('/platform/summary'),
+  leaderboard: () => request('/platform/leaderboard'),
+  announcement: () => request('/platform/announcement'),
+  facets: (q = '', category = '') => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (category) params.set('category', category);
+    const suffix = params.toString() ? `?${params}` : '';
+    return request(`/search/facets${suffix}`);
+  },
+
+  // profile dashboard & security
+  mySummary: () => request('/me/summary'),
+  sellerDashboard: () => request('/me/seller-dashboard'),
+  myFlags: () => request('/me/flags'),
+  verifyEmail: () => request('/me/verify-email', { method: 'POST', body: '{}' }),
+  changePassword: (currentPassword, newPassword) =>
+    request('/me/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) }),
+  exportData: () => request('/me/export'),
+  blockUser: (id) => request(`/me/block/${id}`, { method: 'PUT' }),
+  unblockUser: (id) => request(`/me/block/${id}`, { method: 'DELETE' }),
+  blockedUsers: () => request('/me/blocked'),
+  sendFeedback: (text) => request('/me/feedback', { method: 'POST', body: JSON.stringify({ text }) }),
 
   // admin
   adminStats: () => request('/admin/stats'),
@@ -152,4 +182,10 @@ export const api = {
   adminActivity: () => request('/admin/activity'),
   adminPlatform: () => request('/admin/platform'),
   adminRefund: (id) => request(`/admin/auctions/${id}/refund`, { method: 'POST', body: '{}' }),
+  adminReports: () => request('/admin/reports'),
+  adminFeedback: () => request('/admin/feedback'),
+  adminClearFeedback: () => request('/admin/feedback', { method: 'DELETE' }),
+  adminSetAnnouncement: (text) =>
+    request('/admin/announcement', { method: 'POST', body: JSON.stringify({ text }) }),
+  adminClearAnnouncement: () => request('/admin/announcement', { method: 'DELETE' }),
 };

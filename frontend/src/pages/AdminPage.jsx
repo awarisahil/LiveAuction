@@ -4,7 +4,7 @@ import { api } from '../api';
 import { useToast } from '../toast';
 import { fmt } from '../components/AuctionCard';
 
-const TABS = ['stats', 'activity', 'users', 'auctions', 'platform'];
+const TABS = ['stats', 'activity', 'users', 'auctions', 'reports', 'feedback', 'announcement', 'platform'];
 
 export default function AdminPage() {
   const notify = useToast();
@@ -14,6 +14,9 @@ export default function AdminPage() {
   const [users, setUsers] = useState([]);
   const [auctions, setAuctions] = useState([]);
   const [platform, setPlatform] = useState(null);
+  const [reports, setReports] = useState([]);
+  const [feedback, setFeedback] = useState([]);
+  const [announcementText, setAnnouncementText] = useState('');
 
   const load = useCallback(() => {
     if (tab === 'stats') api.adminStats().then(setStats).catch((e) => notify(e.message, 'error'));
@@ -21,10 +24,42 @@ export default function AdminPage() {
     if (tab === 'users') api.adminUsers().then(setUsers).catch((e) => notify(e.message, 'error'));
     if (tab === 'auctions') api.adminAuctions().then(setAuctions).catch((e) => notify(e.message, 'error'));
     if (tab === 'platform') api.adminPlatform().then(setPlatform).catch((e) => notify(e.message, 'error'));
+    if (tab === 'reports') api.adminReports().then(setReports).catch((e) => notify(e.message, 'error'));
+    if (tab === 'feedback') api.adminFeedback().then(setFeedback).catch((e) => notify(e.message, 'error'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, notify]);
 
   useEffect(load, [load]);
+
+  const publishAnnouncement = async () => {
+    if (!announcementText.trim()) return;
+    try {
+      await api.adminSetAnnouncement(announcementText.trim());
+      setAnnouncementText('');
+      notify('Announcement published', 'success');
+    } catch (e) {
+      notify(e.message, 'error');
+    }
+  };
+
+  const clearAnnouncement = async () => {
+    try {
+      await api.adminClearAnnouncement();
+      notify('Announcement cleared', 'info');
+    } catch (e) {
+      notify(e.message, 'error');
+    }
+  };
+
+  const clearFeedback = async () => {
+    try {
+      await api.adminClearFeedback();
+      setFeedback([]);
+      notify('Feedback cleared', 'info');
+    } catch (e) {
+      notify(e.message, 'error');
+    }
+  };
 
   const updateUser = async (id, payload, successMsg) => {
     try {
@@ -149,6 +184,50 @@ export default function AdminPage() {
             ))}
           </tbody>
         </table>
+      )}
+
+      {tab === 'reports' && (
+        <ul className="bids">
+          {reports.map((r) => (
+            <li key={r.id}>
+              <span><strong>{r.reporterName}</strong> reported "{r.auctionTitle}": {r.reason}</span>
+              <span className="muted">{new Date(r.at).toLocaleString()}</span>
+            </li>
+          ))}
+          {reports.length === 0 && <li className="muted">No reports — the community is behaving.</li>}
+        </ul>
+      )}
+
+      {tab === 'feedback' && (
+        <>
+          <button className="ghost small" onClick={clearFeedback} style={{ marginBottom: '0.6rem' }}>Clear all feedback</button>
+          <ul className="bids">
+            {feedback.map((f, i) => (
+              <li key={i}>
+                <span><strong>{f.name}</strong>: {f.text}</span>
+                <span className="muted">{new Date(f.at).toLocaleString()}</span>
+              </li>
+            ))}
+            {feedback.length === 0 && <li className="muted">No feedback yet.</li>}
+          </ul>
+        </>
+      )}
+
+      {tab === 'announcement' && (
+        <div className="auth-card">
+          <h3>Site announcement banner</h3>
+          <textarea
+            rows={2}
+            maxLength={200}
+            placeholder="e.g. Maintenance tonight at 11pm — bidding pauses for 10 minutes"
+            value={announcementText}
+            onChange={(e) => setAnnouncementText(e.target.value)}
+          />
+          <div className="deposit-row">
+            <button onClick={publishAnnouncement}>Publish banner</button>
+            <button className="ghost" onClick={clearAnnouncement}>Clear banner</button>
+          </div>
+        </div>
       )}
 
       {tab === 'platform' && platform && (

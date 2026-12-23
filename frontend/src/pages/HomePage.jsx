@@ -31,6 +31,9 @@ export default function HomePage() {
   const [summary, setSummary] = useState(null);
   const [feed, setFeed] = useState('ending');
   const [feedItems, setFeedItems] = useState(null);
+  const [announcement, setAnnouncement] = useState(null);
+  const [leaderboard, setLeaderboard] = useState(null);
+  const [facets, setFacets] = useState(null);
 
   const filters = useMemo(() => ({ q, category, sort, minPrice, maxPrice }), [q, category, sort, minPrice, maxPrice]);
 
@@ -54,7 +57,13 @@ export default function HomePage() {
 
   useEffect(() => {
     api.platformSummary().then(setSummary).catch(() => {});
+    api.announcement().then((a) => setAnnouncement(a.text ? a : null)).catch(() => {});
+    api.leaderboard().then(setLeaderboard).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    api.facets(q, category).then(setFacets).catch(() => {});
+  }, [q, category]);
 
   useEffect(() => {
     if (user) {
@@ -72,12 +81,35 @@ export default function HomePage() {
 
   return (
     <main>
+      {announcement && (
+        <div className="announce-banner">
+          <span>{announcement.text}</span>
+        </div>
+      )}
       {summary && (
         <div className="stats-strip">
           <span><strong>{summary.activeAuctions}</strong> live auctions</span>
           <span><strong>{summary.members}</strong> members</span>
           <span><strong>{summary.bidsToday}</strong> bids today</span>
           <span><strong>{fmt(summary.grossMerchandiseValueCents)}</strong> sold to date</span>
+        </div>
+      )}
+      {leaderboard && !filtering && (
+        <div className="leaderboard-strip">
+          <div>
+            <p className="muted small">Top bidders</p>
+            {leaderboard.topBidders?.slice(0, 3).map((b) => (
+              <p key={b.userId} className="leader-row"><span>{b.avatarEmoji} {b.name}</span><strong>{b.score} bids</strong></p>
+            ))}
+            {(!leaderboard.topBidders || leaderboard.topBidders.length === 0) && <p className="muted small">No bidders yet</p>}
+          </div>
+          <div>
+            <p className="muted small">Top sellers</p>
+            {leaderboard.topSellers?.slice(0, 3).map((s) => (
+              <p key={s.userId} className="leader-row"><span>{s.avatarEmoji} {s.name}</span><strong>{fmt(s.score)}</strong></p>
+            ))}
+            {(!leaderboard.topSellers || leaderboard.topSellers.length === 0) && <p className="muted small">No sales yet</p>}
+          </div>
         </div>
       )}
 
@@ -105,13 +137,18 @@ export default function HomePage() {
           />
         </div>
         <div className="chips">
-          <button className={`chip ${category === '' ? 'chip-active' : ''}`} onClick={() => setCategory('')}>All</button>
+          <button className={`chip ${category === '' ? 'chip-active' : ''}`} onClick={() => setCategory('')}>
+            All{facets ? ` (${facets.resultCount})` : ''}
+          </button>
           {CATEGORIES.map((c) => (
             <button key={c} className={`chip ${category === c ? 'chip-active' : ''}`} onClick={() => setCategory(category === c ? '' : c)}>
-              {c.toLowerCase()}
+              {c.toLowerCase()}{facets?.categories?.[c] ? ` (${facets.categories[c]})` : ''}
             </button>
           ))}
         </div>
+        {facets && !filtering && (facets.minCents > 0 || facets.maxCents > 0) && (
+          <p className="muted small">Prices in results: {fmt(facets.minCents)} – {fmt(facets.maxCents)}</p>
+        )}
       </div>
 
       {!filtering && (

@@ -34,6 +34,13 @@ public class AuthController {
         return response(authService.login(request));
     }
 
+    /** Demo-only reset: no email delivery exists in this environment. */
+    @PostMapping("/reset-password")
+    public Map<String, Object> resetPassword(@RequestBody Map<String, String> body) {
+        authService.resetPassword(body.get("email"), body.get("newPassword"));
+        return Map.of("reset", true);
+    }
+
     private Map<String, Object> response(AuthUser user) {
         return Map.of("token", authService.issueToken(user), "user", user);
     }

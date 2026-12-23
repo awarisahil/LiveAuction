@@ -10,6 +10,8 @@ import BidForm from '../components/BidForm';
 import PayButton from '../components/PayButton';
 import WatchButton from '../components/WatchButton';
 import AuctionCard, { fmt } from '../components/AuctionCard';
+import Sparkline from '../components/Sparkline';
+import ShipmentTimeline from '../components/ShipmentTimeline';
 
 export default function AuctionPage() {
   const { id } = useParams();
@@ -28,6 +30,11 @@ export default function AuctionPage() {
   const [bidLimit, setBidLimit] = useState(10);
   const [askText, setAskText] = useState('');
   const [answerTexts, setAnswerTexts] = useState({});
+  const [watchers, setWatchers] = useState(null);
+  const [shipment, setShipment] = useState(null);
+  const [confirming, setConfirming] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('');
   const idemKey = useRef(newIdemKey());
   const prevLeader = useRef(null);
 
@@ -76,6 +83,9 @@ export default function AuctionPage() {
         if (user && event.receipt.payer === user.id) {
           notify(`Payment confirmed (receipt ${event.receipt.id})`, 'success');
         }
+        api.shipment(id).then(setShipment).catch(() => {});
+      } else if (event.type === 'SHIPMENT_UPDATE') {
+        api.shipment(id).then(setShipment).catch(() => {});
       }
     })
       .then((u) => unsubscribers.push(u))
@@ -96,6 +106,51 @@ export default function AuctionPage() {
   useEffect(() => {
     prevLeader.current = auction?.leader ?? null;
   }, [auction?.leader]);
+
+  useEffect(() => {
+    api.watchers(id).then((d) => setWatchers(d.count)).catch(() => {});
+  }, [id, watched]);
+
+  useEffect(() => {
+    if (auction?.paid) {
+      api.shipment(id).then(setShipment).catch(() => {});
+    }
+  }, [id, auction?.paid]);
+
+  const confirmDelivery = async () => {
+    setConfirming(true);
+    try {
+      const s = await api.confirmDelivery(id);
+      setShipment(s);
+      notify('Delivery confirmed — enjoy your item!', 'success');
+    } catch (e) {
+      notify(e.message, 'error');
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  const share = async () => {
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      notify('Link copied to clipboard', 'success');
+    } catch {
+      notify(url, 'info');
+    }
+  };
+
+  const report = async (e) => {
+    e.preventDefault();
+    try {
+      await api.reportAuction(id, reportReason);
+      setReportOpen(false);
+      setReportReason('');
+      notify('Listing reported — our team will review it', 'success');
+    } catch (e2) {
+      notify(e2.message, 'error');
+    }
+  };
 
   useEffect(() => {
     if (!user) return;
@@ -229,12 +284,29 @@ export default function AuctionPage() {
             {user && !ownListing && (
               <WatchButton auctionId={auction.id} initial={watched} onChange={setWatched} />
             )}
+            <button className="link-btn small" onClick={share}>share</button>
+            {user && !ownListing && (
+              <button className="link-btn small" onClick={() => setReportOpen((v) => !v)}>report</button>
+            )}
           </div>
+          {reportOpen && (
+            <form className="qa-answer-form" onSubmit={report}>
+              <input
+                placeholder="Why are you reporting this listing?"
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+                maxLength={300}
+                required
+              />
+              <button className="ghost small" type="submit">Submit</button>
+            </form>
+          )}
           <h2>{auction.title}</h2>
           <p className="muted">{auction.description}</p>
           <p className="price big">{fmt(auction.currentBidCents)}</p>
           <p className="muted">
             <span className={auction.bidCount > 0 ? 'bid-chip' : ''}>{auction.bidCount} bids</span>
+            {watchers !== null && <span> · {watchers} watching</span>}
             {auction.leaderName
               ? ` · leading: ${auction.leaderName}${mine ? ' (you)' : ''}`
               : ' · no bids yet'}
@@ -289,7 +361,19 @@ export default function AuctionPage() {
         </p>
       )}
 
+      {auction.paid && shipment && (mine || ownListing) && (
+        <ShipmentTimeline
+          shipment={shipment}
+          isBuyer={Boolean(mine)}
+          onConfirm={confirmDelivery}
+          confirming={confirming}
+        />
+      )}
+
       <h3>Recent bids</h3>
+      {bids.length >= 2 && (
+        <Sparkline points={[...bids].reverse().map((b) => b.amountCents)} />
+      )}
       <ul className="bids">
         {bids.slice(0, bidLimit).map((b) => (
           <li key={b.id} className={user && b.bidderId === user.id ? 'mine' : ''}>

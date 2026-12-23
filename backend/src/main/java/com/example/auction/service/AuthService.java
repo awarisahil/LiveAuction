@@ -67,4 +67,29 @@ public class AuthService {
     public String issueToken(AuthUser user) {
         return jwt.issue(user);
     }
+
+    /** Change password: verifies the current one, rehashes the new one. */
+    public void changePassword(AuthUser auth, String currentPassword, String newPassword) {
+        User user = users.get(auth.id())
+                .orElseThrow(() -> new AuctionExceptions.UnauthorizedException());
+        if (!encoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new AuctionExceptions.UnauthorizedException("Current password is incorrect");
+        }
+        if (newPassword == null || newPassword.length() < 8) {
+            throw new AuctionExceptions.ValidationException("New password must be at least 8 characters");
+        }
+        user.setPasswordHash(encoder.encode(newPassword));
+        users.save(user);
+    }
+
+    /** Demo-only password reset (no email delivery in this environment). */
+    public void resetPassword(String email, String newPassword) {
+        User user = users.byEmail(email)
+                .orElseThrow(() -> new AuctionExceptions.ValidationException("No account with that email"));
+        if (newPassword == null || newPassword.length() < 8) {
+            throw new AuctionExceptions.ValidationException("New password must be at least 8 characters");
+        }
+        user.setPasswordHash(encoder.encode(newPassword));
+        users.save(user);
+    }
 }

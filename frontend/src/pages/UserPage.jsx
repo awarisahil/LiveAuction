@@ -79,9 +79,19 @@ export default function UserPage() {
             {profile.bidsPlaced} bids placed · {profile.auctionsWon} auctions won · {profile.listings} listings
           </p>
           {user && user.id !== id && (
-            <button className="ghost small" onClick={toggleFollow} disabled={followBusy}>
-              {profile.following ? 'Unfollow' : 'Follow seller'}
-            </button>
+            <span className="follow-row">
+              <button className="ghost small" onClick={toggleFollow} disabled={followBusy}>
+                {profile.following ? 'Unfollow' : 'Follow seller'}
+              </button>{' '}
+              <button className="ghost small" onClick={async () => {
+                try {
+                  await api.blockUser(id);
+                  notify('User blocked — they can no longer bid on your listings', 'info');
+                } catch (e) {
+                  notify(e.message, 'error');
+                }
+              }}>Block</button>
+            </span>
           )}
         </div>
       </div>

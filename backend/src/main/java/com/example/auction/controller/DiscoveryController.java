@@ -19,10 +19,15 @@ import java.util.Map;
 public class DiscoveryController {
 
     private final DiscoveryService discovery;
+    private final SummaryService summaryService;
+    private final AnnouncementService announcements;
     private final StringRedisTemplate redis;
 
-    public DiscoveryController(DiscoveryService discovery, StringRedisTemplate redis) {
+    public DiscoveryController(DiscoveryService discovery, SummaryService summaryService,
+                               AnnouncementService announcements, StringRedisTemplate redis) {
         this.discovery = discovery;
+        this.summaryService = summaryService;
+        this.announcements = announcements;
         this.redis = redis;
     }
 
@@ -54,6 +59,23 @@ public class DiscoveryController {
     @GetMapping("/platform/summary")
     public Map<String, Object> summary() {
         return discovery.summary();
+    }
+
+    @GetMapping("/platform/leaderboard")
+    public Map<String, Object> leaderboard() {
+        return summaryService.leaderboard();
+    }
+
+    @GetMapping("/platform/announcement")
+    public Map<String, Object> announcement() {
+        Map<String, Object> a = announcements.get();
+        return a == null ? Map.of() : a;
+    }
+
+    @GetMapping("/search/facets")
+    public Map<String, Object> facets(@RequestParam(required = false) String q,
+                                      @RequestParam(required = false) String category) {
+        return summaryService.facets(q, category);
     }
 
     @GetMapping("/health")

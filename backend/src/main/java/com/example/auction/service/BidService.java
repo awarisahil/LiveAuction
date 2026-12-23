@@ -36,6 +36,7 @@ public class BidService {
     private final UserRepository users;
     private final NotificationService notifications;
     private final ActivityService activity;
+    private final UserBlockService blocks;
     private final long idemTtlSeconds;
     private final int recentBidsLimit;
     private final long antiSnipeMs;
@@ -48,6 +49,7 @@ public class BidService {
                       UserRepository users,
                       NotificationService notifications,
                       ActivityService activity,
+                      UserBlockService blocks,
                       @Value("${auction.idempotency-ttl-seconds:86400}") long idemTtlSeconds,
                       @Value("${auction.recent-bids-limit:50}") int recentBidsLimit,
                       @Value("${auction.anti-snipe-ms:30000}") long antiSnipeMs) {
@@ -59,6 +61,7 @@ public class BidService {
         this.users = users;
         this.notifications = notifications;
         this.activity = activity;
+        this.blocks = blocks;
         this.idemTtlSeconds = idemTtlSeconds;
         this.recentBidsLimit = recentBidsLimit;
         this.antiSnipeMs = antiSnipeMs;
@@ -81,6 +84,9 @@ public class BidService {
         Auction auction = auctionService.get(auctionId);
         if (auth.id().equals(auction.getSellerId())) {
             throw new AuctionExceptions.ForbiddenException("You cannot bid on your own listing");
+        }
+        if (blocks.isBlocked(auction.getSellerId(), auth.id())) {
+            throw new AuctionExceptions.ForbiddenException("The seller has blocked you from bidding on their listings");
         }
         if (maxAmountCents > 0 && maxAmountCents < amountCents) {
             throw new AuctionExceptions.ValidationException("Max bid cannot be below your bid amount");

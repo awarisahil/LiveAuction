@@ -8,6 +8,7 @@ import com.example.auction.model.User;
 import com.example.auction.repo.UserRepository;
 import com.example.auction.service.AuctionService;
 import com.example.auction.service.BidService;
+import com.example.auction.service.UserBlockService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,14 +41,16 @@ class BidServiceTest {
     @Mock UserRepository users;
     @Mock NotificationService notifications;
     @Mock ActivityService activity;
+    @Mock UserBlockService blocks;
 
     BidService bidService;
 
     @BeforeEach
     void setUp() {
         lenient().when(redis.opsForList()).thenReturn(listOps);
+        lenient().when(blocks.isBlocked(anyString(), anyString())).thenReturn(false);
         bidService = new BidService(redis, placeBidScript, publisher,
-                new ObjectMapper(), auctionService, users, notifications, activity,
+                new ObjectMapper(), auctionService, users, notifications, activity, blocks,
                 86400, 50, 30000);
     }
 

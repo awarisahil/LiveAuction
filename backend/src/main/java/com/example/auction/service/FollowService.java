@@ -18,10 +18,12 @@ public class FollowService {
 
     private final StringRedisTemplate redis;
     private final UserRepository users;
+    private final UserBlockService blocks;
 
-    public FollowService(StringRedisTemplate redis, UserRepository users) {
+    public FollowService(StringRedisTemplate redis, UserRepository users, UserBlockService blocks) {
         this.redis = redis;
         this.users = users;
+        this.blocks = blocks;
     }
 
     public static String followingKey(String userId) { return "user:" + userId + ":following"; }
@@ -32,6 +34,12 @@ public class FollowService {
                 .orElseThrow(() -> new AuctionExceptions.ValidationException("User not found"));
         if (target.getId().equals(auth.id())) {
             throw new AuctionExceptions.ValidationException("You cannot follow yourself");
+        }
+        if (blocks.isBlocked(auth.id(), targetId)) {
+            throw new AuctionExceptions.ConflictException("Unblock this user before following them");
+        }
+        if (blocks.isBlocked(targetId, auth.id())) {
+            throw new AuctionExceptions.ForbiddenException("This user has blocked you");
         }
         redis.opsForSet().add(followingKey(auth.id()), targetId);
         redis.opsForSet().add(followersKey(targetId), auth.id());
