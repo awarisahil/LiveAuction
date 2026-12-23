@@ -1,7 +1,9 @@
 package com.example.auction.controller;
 
 import com.example.auction.model.Auction;
+import com.example.auction.service.AnnouncementService;
 import com.example.auction.service.DiscoveryService;
+import com.example.auction.service.SummaryService;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;

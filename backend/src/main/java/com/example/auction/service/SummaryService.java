@@ -19,13 +19,16 @@ public class SummaryService {
     private final UserRepository users;
     private final StringRedisTemplate redis;
     private final WalletService wallets;
+    private final com.fasterxml.jackson.databind.ObjectMapper om;
 
     public SummaryService(AuctionService auctionService, UserRepository users,
-                          StringRedisTemplate redis, WalletService wallets) {
+                          StringRedisTemplate redis, WalletService wallets,
+                          com.fasterxml.jackson.databind.ObjectMapper om) {
         this.auctionService = auctionService;
         this.users = users;
         this.redis = redis;
         this.wallets = wallets;
+        this.om = om;
     }
 
     /** Profile header: totals, level/XP and daily bidding streak. */
@@ -140,8 +143,7 @@ public class SummaryService {
         Set<LocalDate> days = new HashSet<>();
         for (String json : raw) {
             try {
-                long at = com.fasterxml.jackson.databind.ObjectMapperHolder
-                        .readTree(json).get("at").asLong();
+                long at = om.readTree(json).get("at").asLong();
                 days.add(LocalDate.ofInstant(Instant.ofEpochMilli(at), ZoneOffset.UTC));
             } catch (Exception ignored) {
                 // skip malformed
@@ -159,21 +161,12 @@ public class SummaryService {
     private long sumAbs(String type, List<Map<String, Object>> txs) {
         return txs.stream()
                 .filter(t -> type.equals(t.get("type")))
-                .mapToLong(t -> Math.abs((Long) t.get("amount")))
+                .mapToLong(t -> Math.abs(((Number) t.get("amount")).longValue()))
                 .sum();
     }
 
     private long size(String key) {
         Long n = redis.opsForList().size(key);
         return n == null ? 0 : n;
-    }
-
-    /** Tiny helper to avoid injecting an ObjectMapper just for one field. */
-    static final class ObjectMapperHolder {
-        static final com.fasterxml.jackson.databind.ObjectMapper OM = new com.fasterxml.jackson.databind.ObjectMapper();
-
-        static com.fasterxml.jackson.databind.JsonNode readTree(String json) throws Exception {
-            return OM.readTree(json);
-        }
     }
 }

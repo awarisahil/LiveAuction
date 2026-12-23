@@ -3,6 +3,7 @@ package com.example.auction.service;
 import com.example.auction.auth.AuthUser;
 import com.example.auction.exception.AuctionExceptions;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -78,10 +79,10 @@ public class NotificationService {
         if (raw == null) return;
         for (int i = 0; i < raw.size(); i++) {
             try {
-                var tree = om.readTree(raw.get(i));
-                if (!tree.get("read").asBoolean()) {
-                    redis.opsForList().set(notifKey(auth.id()), i,
-                            om.writeValueAsString(om.readTree(raw.get(i)).with("read").put("read", true)));
+                ObjectNode node = (ObjectNode) om.readTree(raw.get(i));
+                if (!node.get("read").asBoolean()) {
+                    node.put("read", true);
+                    redis.opsForList().set(notifKey(auth.id()), i, om.writeValueAsString(node));
                 }
             } catch (Exception ignored) {
                 // skip

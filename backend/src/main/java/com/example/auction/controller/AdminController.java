@@ -9,6 +9,7 @@ import com.example.auction.model.Auction;
 import com.example.auction.model.User;
 import com.example.auction.repo.UserRepository;
 import com.example.auction.service.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
